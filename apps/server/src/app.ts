@@ -32,6 +32,7 @@ import { VmWatcher } from './modules/vms/watcher.js';
 import { SshPool } from './ssh/pool.js';
 import { cacheControlFor, isSpaRoute } from './spa.js';
 import { phpMyAdminRoutes } from './modules/phpmyadmin/routes.js';
+import { tailscaleRoutes } from './modules/tailscale/routes.js';
 import { taskRoutes } from './modules/tasks/routes.js';
 import { siteDbRoutes } from './modules/sites/dbsetup.js';
 import { siteRoutes } from './modules/sites/routes.js';
@@ -195,6 +196,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   siteRoutes(app, ctx);
   siteDbRoutes(app, ctx);
   taskRoutes(app, ctx);
+  tailscaleRoutes(app, ctx);
   phpMyAdminRoutes(app, ctx);
   previewRoutes(app, ctx);
   proxmoxRoutes(app, ctx);

@@ -20,6 +20,7 @@ import { PreviewsPage } from './features/previews/PreviewsPage';
 import { ServicesPage } from './features/services/ServicesPage';
 import { SitesPage } from './features/sites/SitesPage';
 import { SoftwarePage } from './features/software/SoftwarePage';
+import { RemotePage } from './features/remote/RemotePage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { WebStatsPage } from './features/webstats/WebStatsPage';
 import { AppsPage } from './features/tasks/AppsPage';
@@ -63,6 +64,7 @@ export function App() {
           <Route path="/vms/:vmId/sites" element={<SitesPage />} />
           <Route path="/vms/:vmId/previews" element={<PreviewsPage />} />
           <Route path="/vms/:vmId/tasks" element={<TasksPage />} />
+          <Route path="/vms/:vmId/remote" element={<RemotePage />} />
           <Route path="/vms/:vmId/webstats" element={<WebStatsPage />} />
           <Route path="/vms/:vmId/apps" element={<AppsPage />} />
           <Route path="/vms/:vmId/monitoring" element={<MonitoringPage />} />

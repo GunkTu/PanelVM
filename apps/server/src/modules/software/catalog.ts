@@ -16,7 +16,8 @@ export type ItemId =
   | 'cron'
   | 'nodejs'
   | 'python'
-  | 'fail2ban';
+  | 'fail2ban'
+  | 'tailscale';
 
 export interface CatalogItem {
   id: ItemId;
@@ -130,6 +131,14 @@ export const CATALOG: Record<ItemId, CatalogItem> = {
       'Memblokir sementara IP yang berulang kali gagal login SSH. Dipasang dengan pengaturan bawaan Debian/Ubuntu (SSH dilindungi).',
     packages: ['fail2ban'],
     service: 'fail2ban',
+  },
+  tailscale: {
+    id: 'tailscale',
+    title: 'Tailscale (VPN)',
+    description:
+      'Agar VM ini bisa diakses langsung lewat alamat IP VPN (SSH, dll.) dari mana saja. Dipasang dari repositori resmi Tailscale. Sambungkan lewat menu Akses Remote.',
+    packages: ['tailscale'],
+    service: 'tailscaled',
   },
 };
 

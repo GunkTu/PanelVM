@@ -99,6 +99,7 @@ const FIXED_PACKAGES = [
   'python3-venv',
   'python3-pip',
   'fail2ban',
+  'tailscale',
 ];
 
 /** Kumpulkan status software dari VM dengan perintah baca-saja yang tetap. */
@@ -128,6 +129,7 @@ export async function collectStatus(
           'nodejs',
           'python3',
           'fail2ban',
+          'tailscale',
         ],
         opts,
       ),
@@ -294,6 +296,8 @@ export async function collectStatus(
         cand.get('fail2ban') ?? null,
         { available: cand.get('fail2ban') != null || installed.has('fail2ban') },
       ),
+      // Repositori Tailscale ditambahkan saat pemasangan, jadi kandidat dari apt-cache belum ada sebelum itu.
+      row('tailscale', installed.has('tailscale'), installed.get('tailscale') ?? null, null),
     ],
     php: { repoInstalled, versions: [...phpVersions.values()].sort(byVersion) },
     postgres: { versions: [...pgVersions.values()].sort(byVersion) },

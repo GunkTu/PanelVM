@@ -29,6 +29,7 @@ const installBody = z.object({
     'nodejs',
     'python',
     'fail2ban',
+    'tailscale',
   ]),
   version: z.string().max(8).optional(),
   extensions: z.array(z.enum(PHP_OPTIONAL_EXTENSIONS)).max(10).optional(),

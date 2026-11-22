@@ -157,6 +157,43 @@ export function buildPlan(
         verifyPackages: ['python3', 'python3-venv', 'python3-pip'],
       };
 
+    case 'tailscale': {
+      // Repositori resmi Tailscale per distro dan codename (Debian/Ubuntu). Nilai berasal dari /etc/os-release
+      // dan divalidasi regex sebelum dipakai di URL.
+      if (!/^(debian|ubuntu)$/.test(os.id) || !/^[a-z]+$/.test(os.codename))
+        throw new AppError(
+          400,
+          'tailscale_os',
+          `Tailscale dipasang dari repositori resmi per versi OS, tetapi versi OS VM ini (${os.pretty || 'tidak dikenal'}) tidak terbaca dengan jelas. Pasang manual lewat terminal mengikuti panduan di tailscale.com/download.`,
+        );
+      const base = `https://pkgs.tailscale.com/stable/${os.id}/${os.codename}`;
+      const keyring = '/usr/share/keyrings/tailscale-archive-keyring.gpg';
+      const list = '/etc/apt/sources.list.d/tailscale.list';
+      const fetch = (title: string, url: string, out: string): Step => ({
+        title,
+        argv: [
+          'sh',
+          '-c',
+          'curl -fsSL --proto "=https" --tlsv1.2 -o "$1" "$2" || { echo "Repositori Tailscale untuk versi OS ini tidak ditemukan (cek tailscale.com/download)."; exit 1; }',
+          'sh',
+          out,
+          url,
+        ],
+        timeoutMs: 120_000,
+      });
+      return {
+        steps: [
+          { title: 'Siapkan folder keyring', argv: ['mkdir', '-p', '--', '/usr/share/keyrings'] },
+          fetch('Unduh kunci repositori Tailscale', `${base}.noarmor.gpg`, keyring),
+          fetch('Unduh daftar sumber paket Tailscale', `${base}.tailscale-keyring.list`, list),
+          aptUpdate(),
+          aptInstall('Pasang Tailscale', ['tailscale']),
+          enableService('tailscaled'),
+        ],
+        verifyPackages: ['tailscale'],
+      };
+    }
+
     case 'fail2ban':
       return {
         steps: [

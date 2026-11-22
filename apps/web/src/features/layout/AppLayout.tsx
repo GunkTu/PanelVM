@@ -16,6 +16,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Network,
   Package,
   Radio,
   Rocket,
@@ -61,6 +62,7 @@ const PAGE_TITLES: Record<string, string> = {
   software: 'Aplikasi',
   sites: 'Situs Web',
   previews: 'Preview Web',
+  remote: 'Akses Remote',
   webstats: 'Statistik Web',
   tasks: 'Jadwal & Worker',
   apps: 'App Node/Python',
@@ -249,6 +251,7 @@ export function AppLayout() {
             ['sites', 'Situs Web', Globe],
             ['previews', 'Preview Web', Eye],
             ['webstats', 'Statistik Web', BarChart3],
+            ['remote', 'Akses Remote', Network],
             ['tasks', 'Jadwal & Worker', CalendarClock],
             ['apps', 'App Node/Python', Rocket],
             ['monitoring', 'Monitoring', Activity],
@@ -264,6 +267,7 @@ export function AppLayout() {
                     tasks: 'sites',
                     apps: 'sites',
                     webstats: 'sites',
+                    remote: 'software',
                   } as Record<string, keyof Vm['modules']>
                 )[page] ?? (page as keyof Vm['modules'])
               ],
