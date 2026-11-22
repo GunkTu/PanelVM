@@ -216,7 +216,9 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     });
     app.setNotFoundHandler((req, reply) => {
       if (isSpaRoute(req.method, req.url)) return reply.sendFile('index.html');
-      return reply.code(404).send({
+      // Jawaban 404 tidak boleh disimpan cache (browser/Cloudflare). Kalau tersimpan saat deploy sedang berjalan,
+      // aset baru yang sebenarnya sudah ada tetap terlihat 404 dan halaman jadi putih.
+      return reply.code(404).header('cache-control', 'no-store').send({
         error: 'not_found',
         message: 'Alamat tidak ditemukan. Periksa URL atau kembali ke beranda.',
       });
