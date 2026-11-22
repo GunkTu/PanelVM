@@ -1,17 +1,42 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Archive,
   ArrowUp,
+  ChevronDown,
   ChevronRight,
+  ClipboardPaste,
+  Copy,
+  Download,
+  File as FileIcon,
   FileArchive,
+  FileImage,
+  FilePlus,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Link2,
+  Lock,
+  MoreHorizontal,
+  PackageOpen,
+  Pencil,
+  RefreshCw,
+  Scissors,
+  Search,
+  Settings2,
+  Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import {
   Badge,
@@ -25,11 +50,15 @@ import {
   Skeleton,
   useToast,
 } from '../../components';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { formatBytes, formatTime, joinPath, parentPath } from '../../lib/format';
 import type { FileEntry } from '../../lib/types';
 import { uploadRaw } from '../../lib/upload';
 import { useVmId } from '../layout/useVmId';
+import { ContextMenu, type MenuItem } from './ContextMenu';
+import { ExtractDialog, ImagePreview, OperationLog, UploadUrlDialog } from './FileDialogs';
+import { FileEditor } from './FileEditor';
+import { EDIT_LIMIT_BYTES, kindOf } from './fileTypes';
 
 interface Listing {
   path: string;
@@ -44,76 +73,73 @@ const QUICK = [
   ['/etc/nginx', 'Nginx'],
   ['/tmp', 'Sementara'],
 ] as const;
-const isArchive = (n: string) => /\.(zip|tar|tar\.gz|tgz)$/i.test(n);
+
+type SortBy = 'name' | 'size' | 'mtime';
+interface Prefs {
+  showHidden: boolean;
+  sortBy: SortBy;
+  desc: boolean;
+}
+const PREF_KEY = 'panelvm.files.prefs';
+const DEFAULT_PREFS: Prefs = { showHidden: false, sortBy: 'name', desc: false };
+function loadPrefs(): Prefs {
+  try {
+    const raw = localStorage.getItem(PREF_KEY);
+    if (raw) return { ...DEFAULT_PREFS, ...(JSON.parse(raw) as Partial<Prefs>) };
+  } catch {
+    // penyimpanan browser tidak tersedia: pakai bawaan
+  }
+  return DEFAULT_PREFS;
+}
 
 type Dialog =
   | { kind: 'mkdir' }
+  | { kind: 'newfile' }
   | { kind: 'rename'; entry: FileEntry }
   | { kind: 'chmod'; entry: FileEntry }
-  | { kind: 'delete'; entry: FileEntry }
-  | { kind: 'archive' }
+  | { kind: 'delete'; names: string[] }
+  | { kind: 'archive'; names: string[] }
+  | { kind: 'extract'; name: string }
+  | { kind: 'binary'; entry: FileEntry }
+  | { kind: 'uploadUrl' }
   | null;
 
-function Editor({ vmId, path, onClose }: { vmId: string; path: string; onClose: () => void }) {
-  const toast = useToast();
-  const qc = useQueryClient();
-  const [text, setText] = useState<string | null>(null);
-  const file = useQuery({
-    queryKey: ['file-content', vmId, path],
-    gcTime: 0,
-    retry: false,
-    queryFn: async () => {
-      const r = await api<{ content: string; mode: string }>(
-        `/api/vms/${vmId}/files/content?path=${encodeURIComponent(path)}`,
-      );
-      setText(r.content);
-      return r;
-    },
-  });
-  const save = useMutation({
-    mutationFn: () =>
-      api(`/api/vms/${vmId}/files/content`, { method: 'PUT', body: { path, content: text ?? '' } }),
-    onSuccess: async () => {
-      toast.show('success', `${path} disimpan.`);
-      await qc.invalidateQueries({ queryKey: ['files', vmId] });
-      onClose();
-    },
-    onError: (e) => toast.show('error', e.message),
-  });
-  return (
-    <Modal
-      open
-      wide
-      title={`Edit: ${path}`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Tutup
-          </Button>
-          <Button loading={save.isPending} disabled={text === null} onClick={() => save.mutate()}>
-            Simpan
-          </Button>
-        </>
-      }
-    >
-      {file.isLoading && <Skeleton className="h-64" />}
-      {file.error && (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900">
-          {file.error.message}
-        </p>
-      )}
-      {text !== null && (
-        <textarea
-          aria-label="Isi file"
-          spellCheck={false}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="h-96 w-full rounded-md border border-slate-300 p-2 font-mono text-xs"
-        />
-      )}
-    </Modal>
-  );
+interface Clip {
+  mode: 'copy' | 'cut';
+  dir: string;
+  names: string[];
+}
+
+interface UploadItem {
+  id: number;
+  file: File;
+  percent: number;
+  status: 'queued' | 'uploading' | 'done' | 'error';
+  error?: string;
+  code?: string;
+}
+
+interface MenuState {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
+const isTyping = (t: EventTarget | null): boolean => {
+  const el = t as HTMLElement | null;
+  return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+};
+
+function EntryIcon({ e }: { e: FileEntry }) {
+  const k = kindOf(e);
+  const cls = 'h-4 w-4 shrink-0';
+  if (k === 'dir') return <Folder aria-hidden="true" className={`${cls} text-amber-500`} />;
+  if (e.isLink) return <Link2 aria-hidden="true" className={`${cls} text-slate-400`} />;
+  if (k === 'image') return <FileImage aria-hidden="true" className={`${cls} text-emerald-500`} />;
+  if (k === 'archive')
+    return <FileArchive aria-hidden="true" className={`${cls} text-violet-500`} />;
+  if (k === 'binary') return <FileIcon aria-hidden="true" className={`${cls} text-slate-400`} />;
+  return <FileText aria-hidden="true" className={`${cls} text-sky-500`} />;
 }
 
 export function FilesPage() {
@@ -122,64 +148,78 @@ export function FilesPage() {
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const path = sp.get('path') ?? '/var/www';
+  const base = `/api/vms/${vmId}/files`;
+
   const [editing, setEditing] = useState<string | null>(sp.get('edit'));
+  const [preview, setPreview] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [clip, setClip] = useState<Clip | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
   const [name, setName] = useState('');
   const [mode, setMode] = useState('');
   const [recursive, setRecursive] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [filter, setFilter] = useState('');
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [editPath, setEditPath] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const uploadId = useRef(0);
+
+  const setPrefs = (p: Partial<Prefs>) =>
+    setPrefsState((cur) => {
+      const next = { ...cur, ...p };
+      try {
+        localStorage.setItem(PREF_KEY, JSON.stringify(next));
+      } catch {
+        // abaikan: pengaturan hanya tidak tersimpan
+      }
+      return next;
+    });
 
   const list = useQuery({
     queryKey: ['files', vmId, path],
     retry: false,
-    queryFn: () => api<Listing>(`/api/vms/${vmId}/files/list?path=${encodeURIComponent(path)}`),
+    queryFn: () => api<Listing>(`${base}/list?path=${encodeURIComponent(path)}`),
   });
+  const refresh = useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ['files', vmId] });
+    await qc.invalidateQueries({ queryKey: ['file-log', vmId] });
+  }, [qc, vmId]);
   const go = (p: string) => {
     setSelected(new Set());
+    setFilter('');
+    setEditPath(null);
     setSp({ path: p });
   };
-  const refresh = () => qc.invalidateQueries({ queryKey: ['files', vmId] });
-  const close = () => {
+  const closeDialog = () => {
     setDialog(null);
     setName('');
   };
-  const act = useMutation({
-    mutationFn: (v: { endpoint: string; body: unknown; ok: string }) =>
-      api(`/api/vms/${vmId}/files/${v.endpoint}`, { method: 'POST', body: v.body }),
-    onSuccess: async (_r, v) => {
-      toast.show('success', v.ok);
-      setSelected(new Set());
-      close();
-      await refresh();
-    },
-    onError: (e) => toast.show('error', e.message),
-  });
 
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
-    for (const f of Array.from(files)) {
-      setProgress(0);
-      try {
-        await uploadRaw(
-          'PUT',
-          `/api/vms/${vmId}/files/upload?path=${encodeURIComponent(joinPath(path, f.name))}&overwrite=false`,
-          f,
-          setProgress,
-        );
-        toast.show('success', `${f.name} terunggah.`);
-      } catch (e) {
-        toast.show('error', (e as Error).message);
-      }
-    }
-    setProgress(null);
-    if (fileInput.current) fileInput.current.value = '';
-    await refresh();
-  };
+  // --- data tampilan: filter, sembunyikan file titik, urutkan (folder selalu di atas) ---
+  const items = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const arr = (list.data?.items ?? []).filter(
+      (e) =>
+        (prefs.showHidden || !e.name.startsWith('.')) && (!q || e.name.toLowerCase().includes(q)),
+    );
+    const dir = prefs.desc ? -1 : 1;
+    return arr.sort((a, b) => {
+      if ((a.type === 'dir') !== (b.type === 'dir')) return a.type === 'dir' ? -1 : 1;
+      const by =
+        prefs.sortBy === 'size'
+          ? a.size - b.size
+          : prefs.sortBy === 'mtime'
+            ? a.mtime - b.mtime
+            : a.name.localeCompare(b.name, 'id', { numeric: true });
+      return by * dir || a.name.localeCompare(b.name);
+    });
+  }, [list.data, prefs, filter]);
+  const hiddenCount = (list.data?.items ?? []).filter((e) => e.name.startsWith('.')).length;
+  const byName = (n: string) => list.data?.items.find((e) => e.name === n);
 
-  const crumbs = path.split('/').filter(Boolean);
-  const items = list.data?.items ?? [];
   const toggle = (n: string) =>
     setSelected((s) => {
       const x = new Set(s);
@@ -187,13 +227,446 @@ export function FilesPage() {
       else x.add(n);
       return x;
     });
+  const allSelected = items.length > 0 && items.every((e) => selected.has(e.name));
+  const selectedSize = [...selected].reduce((t, n) => t + (byName(n)?.size ?? 0), 0);
 
+  // --- mutasi ---
+  const act = useMutation({
+    mutationFn: (v: { endpoint: string; body: unknown; ok: string }) =>
+      api(`${base}/${v.endpoint}`, { method: 'POST', body: v.body }),
+    onSuccess: async (_r, v) => {
+      toast.show('success', v.ok);
+      setSelected(new Set());
+      closeDialog();
+      await refresh();
+    },
+    onError: (e: Error) => toast.show('error', e.message),
+  });
+
+  const paste = useMutation({
+    mutationFn: (c: Clip) =>
+      api<{ items: { from: string; to: string }[] }>(`${base}/paste`, {
+        method: 'POST',
+        body: {
+          items: c.names.map((n) => joinPath(c.dir, n)),
+          destDir: path,
+          mode: c.mode === 'copy' ? 'copy' : 'move',
+        },
+      }),
+    onSuccess: async (r, c) => {
+      toast.show(
+        'success',
+        `${r.items.length} item ${c.mode === 'copy' ? 'disalin' : 'dipindah'} ke ${path}.`,
+      );
+      if (c.mode === 'cut') setClip(null);
+      await refresh();
+    },
+    onError: (e: Error) => toast.show('error', e.message),
+  });
+
+  const extract = useMutation({
+    mutationFn: (v: { name: string; destDir: string; intoFolder: boolean; overwrite: boolean }) =>
+      api<{ destDir: string }>(`${base}/extract`, {
+        method: 'POST',
+        body: {
+          path: joinPath(path, v.name),
+          destDir: v.destDir,
+          intoFolder: v.intoFolder,
+          overwrite: v.overwrite,
+        },
+      }),
+    onSuccess: async (r, v) => {
+      toast.show('success', `${v.name} diekstrak ke ${r.destDir}.`);
+      closeDialog();
+      await refresh();
+    },
+    onError: (e: Error) => toast.show('error', e.message),
+  });
+
+  const createFile = useMutation({
+    mutationFn: (n: string) =>
+      api(`${base}/content`, {
+        method: 'PUT',
+        body: { path: joinPath(path, n), content: '', create: true },
+      }),
+    onSuccess: async (_r, n) => {
+      closeDialog();
+      await refresh();
+      setEditing(joinPath(path, n));
+    },
+    onError: (e: Error) => toast.show('error', e.message),
+  });
+
+  const removeMany = useMutation({
+    mutationFn: async (names: string[]) => {
+      let done = 0;
+      for (const n of names) {
+        try {
+          await api(`${base}/delete`, { method: 'POST', body: { path: joinPath(path, n) } });
+          done += 1;
+        } catch (e) {
+          throw new Error(
+            `${(e as Error).message}${done > 0 ? ` ${done} item sebelumnya sudah dihapus.` : ''}`,
+            { cause: e },
+          );
+        }
+      }
+      return done;
+    },
+    onSuccess: async (n) => {
+      toast.show('success', `${n} item dihapus.`);
+      setSelected(new Set());
+      closeDialog();
+      await refresh();
+    },
+    onError: async (e: Error) => {
+      toast.show('error', e.message);
+      await refresh();
+    },
+  });
+
+  // --- unggah dari komputer (antrean berurutan, dengan progres per file) ---
+  const runUploads = useCallback(
+    async (batch: UploadItem[], overwrite: boolean) => {
+      for (const it of batch) {
+        setUploads((u) =>
+          u.map((x) => (x.id === it.id ? { ...x, status: 'uploading', percent: 0 } : x)),
+        );
+        try {
+          await uploadRaw(
+            'PUT',
+            `${base}/upload?path=${encodeURIComponent(joinPath(path, it.file.name))}&overwrite=${overwrite}`,
+            it.file,
+            (percent) => setUploads((u) => u.map((x) => (x.id === it.id ? { ...x, percent } : x))),
+          );
+          setUploads((u) =>
+            u.map((x) => (x.id === it.id ? { ...x, status: 'done', percent: 100 } : x)),
+          );
+        } catch (e) {
+          const err = e as Error;
+          setUploads((u) =>
+            u.map((x) =>
+              x.id === it.id
+                ? {
+                    ...x,
+                    status: 'error',
+                    error: err.message,
+                    code: e instanceof ApiError ? e.code : undefined,
+                  }
+                : x,
+            ),
+          );
+        }
+      }
+      await refresh();
+    },
+    [base, path, refresh],
+  );
+  const startUploads = useCallback(
+    (files: File[], overwrite = false) => {
+      if (files.length === 0) return;
+      const batch: UploadItem[] = files.map((file) => ({
+        id: ++uploadId.current,
+        file,
+        percent: 0,
+        status: 'queued',
+      }));
+      setUploads((u) => [...u.filter((x) => x.status !== 'done'), ...batch]);
+      void runUploads(batch, overwrite);
+    },
+    [runUploads],
+  );
+  const retryOverwrite = (it: UploadItem) => {
+    setUploads((u) =>
+      u.map((x) => (x.id === it.id ? { ...x, status: 'queued', error: undefined } : x)),
+    );
+    void runUploads([it], true);
+  };
+  const uploading = uploads.some((u) => u.status === 'uploading' || u.status === 'queued');
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    const files: File[] = [];
+    let skippedFolders = 0;
+    for (const it of Array.from(e.dataTransfer.items)) {
+      if (it.kind !== 'file') continue;
+      const entry = it.webkitGetAsEntry?.();
+      if (entry && !entry.isFile) {
+        skippedFolders += 1;
+        continue;
+      }
+      const f = it.getAsFile();
+      if (f) files.push(f);
+    }
+    if (skippedFolders > 0)
+      toast.show(
+        'warning',
+        'Folder tidak bisa diunggah langsung. Kompres jadi .zip lalu unggah, kemudian Ekstrak di sini.',
+      );
+    startUploads(files);
+  };
+
+  // --- clipboard ---
+  const setClipboard = (m: 'copy' | 'cut', names: string[]) => {
+    if (names.length === 0) return;
+    setClip({ mode: m, dir: path, names });
+    toast.show(
+      'info',
+      `${names.length} item ${m === 'copy' ? 'disalin' : 'dipotong'}. Buka folder tujuan lalu klik Tempel.`,
+    );
+  };
+  const doPaste = () => {
+    if (clip && !paste.isPending) paste.mutate(clip);
+  };
+
+  // --- membuka entri: folder = masuk, teks = editor, gambar = pratinjau, arsip = ekstrak, biner = unduh ---
+  const open = (e: FileEntry) => {
+    const k = kindOf(e);
+    if (k === 'dir') return go(joinPath(path, e.name));
+    if (k === 'text') return setEditing(joinPath(path, e.name));
+    if (k === 'image') return setPreview(joinPath(path, e.name));
+    if (k === 'archive') return setDialog({ kind: 'extract', name: e.name });
+    setDialog({ kind: 'binary', entry: e });
+  };
+
+  const targetsFor = (e: FileEntry): string[] =>
+    selected.has(e.name) && selected.size > 1 ? [...selected] : [e.name];
+
+  const entryMenu = (e: FileEntry): MenuItem[] => {
+    const k = kindOf(e);
+    const t = targetsFor(e);
+    const many = t.length > 1;
+    const dl = () => {
+      window.location.href = `${base}/download?path=${encodeURIComponent(joinPath(path, e.name))}`;
+    };
+    return [
+      {
+        key: 'open',
+        label: k === 'dir' ? 'Buka folder' : 'Buka',
+        icon: <FolderOpen className="h-4 w-4" />,
+        onSelect: () => open(e),
+      },
+      ...(e.type !== 'dir' && k !== 'text' && e.size <= EDIT_LIMIT_BYTES
+        ? [
+            {
+              key: 'edit',
+              label: 'Buka sebagai teks',
+              icon: <FileText className="h-4 w-4" />,
+              onSelect: () => setEditing(joinPath(path, e.name)),
+            },
+          ]
+        : []),
+      ...(k === 'archive'
+        ? [
+            {
+              key: 'extract',
+              label: 'Ekstrak...',
+              icon: <PackageOpen className="h-4 w-4" />,
+              onSelect: () => setDialog({ kind: 'extract', name: e.name }),
+            },
+          ]
+        : []),
+      ...(e.type !== 'dir'
+        ? [{ key: 'dl', label: 'Unduh', icon: <Download className="h-4 w-4" />, onSelect: dl }]
+        : []),
+      {
+        key: 'copy',
+        label: many ? `Salin (${t.length})` : 'Salin',
+        icon: <Copy className="h-4 w-4" />,
+        separator: true,
+        onSelect: () => setClipboard('copy', t),
+      },
+      {
+        key: 'cut',
+        label: many ? `Potong (${t.length})` : 'Potong',
+        icon: <Scissors className="h-4 w-4" />,
+        onSelect: () => setClipboard('cut', t),
+      },
+      {
+        key: 'rename',
+        label: 'Ganti nama',
+        icon: <Pencil className="h-4 w-4" />,
+        disabled: many,
+        onSelect: () => {
+          setName(e.name);
+          setDialog({ kind: 'rename', entry: e });
+        },
+      },
+      {
+        key: 'archive',
+        label: many ? `Arsipkan (${t.length})...` : 'Arsipkan...',
+        icon: <Archive className="h-4 w-4" />,
+        onSelect: () => {
+          setName(`arsip-${Date.now().toString(36)}.tar.gz`);
+          setDialog({ kind: 'archive', names: t });
+        },
+      },
+      {
+        key: 'chmod',
+        label: 'Izin...',
+        icon: <Lock className="h-4 w-4" />,
+        disabled: many,
+        onSelect: () => {
+          setMode(e.mode);
+          setRecursive(false);
+          setDialog({ kind: 'chmod', entry: e });
+        },
+      },
+      {
+        key: 'delete',
+        label: many ? `Hapus (${t.length})...` : 'Hapus...',
+        icon: <Trash2 className="h-4 w-4" />,
+        danger: true,
+        separator: true,
+        onSelect: () => setDialog({ kind: 'delete', names: t }),
+      },
+    ];
+  };
+
+  const backgroundMenu = (): MenuItem[] => [
+    {
+      key: 'newfolder',
+      label: 'Folder baru',
+      icon: <FolderPlus className="h-4 w-4" />,
+      onSelect: () => {
+        setName('');
+        setDialog({ kind: 'mkdir' });
+      },
+    },
+    {
+      key: 'newfile',
+      label: 'File baru',
+      icon: <FilePlus className="h-4 w-4" />,
+      onSelect: () => {
+        setName('');
+        setDialog({ kind: 'newfile' });
+      },
+    },
+    {
+      key: 'paste',
+      label: clip ? `Tempel (${clip.names.length})` : 'Tempel',
+      icon: <ClipboardPaste className="h-4 w-4" />,
+      disabled: !clip,
+      separator: true,
+      onSelect: doPaste,
+    },
+    {
+      key: 'up',
+      label: 'Unggah dari komputer',
+      icon: <Upload className="h-4 w-4" />,
+      separator: true,
+      onSelect: () => fileInput.current?.click(),
+    },
+    {
+      key: 'upurl',
+      label: 'Unggah dari URL / Google Drive',
+      icon: <Link2 className="h-4 w-4" />,
+      onSelect: () => setDialog({ kind: 'uploadUrl' }),
+    },
+    {
+      key: 'refresh',
+      label: 'Muat ulang',
+      icon: <RefreshCw className="h-4 w-4" />,
+      separator: true,
+      onSelect: () => void refresh(),
+    },
+  ];
+
+  const openMenuAt = (x: number, y: number, itemsList: MenuItem[]) =>
+    setMenu({ x, y, items: itemsList });
+  const openMenuBelow = (el: HTMLElement, itemsList: MenuItem[]) => {
+    const r = el.getBoundingClientRect();
+    openMenuAt(r.left, r.bottom + 4, itemsList);
+  };
+  const onRowContext = (ev: MouseEvent, e: FileEntry) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (!selected.has(e.name)) setSelected(new Set([e.name]));
+    openMenuAt(ev.clientX, ev.clientY, entryMenu(e));
+  };
+
+  // --- pintasan keyboard (hanya saat tidak mengetik dan tidak ada dialog terbuka) ---
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (isTyping(ev.target) || document.querySelector('[role="dialog"]')) return;
+      const mod = ev.ctrlKey || ev.metaKey;
+      const names = [...selected];
+      if (mod && ev.key.toLowerCase() === 'a') {
+        ev.preventDefault();
+        setSelected(new Set(items.map((e) => e.name)));
+      } else if (mod && ev.key.toLowerCase() === 'c' && names.length) {
+        ev.preventDefault();
+        setClipboard('copy', names);
+      } else if (mod && ev.key.toLowerCase() === 'x' && names.length) {
+        ev.preventDefault();
+        setClipboard('cut', names);
+      } else if (mod && ev.key.toLowerCase() === 'v' && clip) {
+        ev.preventDefault();
+        doPaste();
+      } else if (ev.key === 'Delete' && names.length) {
+        ev.preventDefault();
+        setDialog({ kind: 'delete', names });
+      } else if (ev.key === 'F2' && names.length === 1) {
+        ev.preventDefault();
+        setName(names[0]!);
+        const entry = byName(names[0]!);
+        if (entry) setDialog({ kind: 'rename', entry });
+      } else if (ev.key === 'Enter' && names.length === 1) {
+        const entry = byName(names[0]!);
+        if (entry) open(entry);
+      } else if (ev.key === 'Backspace' && path !== '/') {
+        go(parentPath(path));
+      } else if (ev.key === 'Escape') {
+        setSelected(new Set());
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, items, clip, path, list.data]);
+
+  const crumbs = path.split('/').filter(Boolean);
+  const sortIndicator = (k: SortBy) => (prefs.sortBy === k ? (prefs.desc ? ' ↓' : ' ↑') : '');
+  const sortBy = (k: SortBy) =>
+    setPrefs({ sortBy: k, desc: prefs.sortBy === k ? !prefs.desc : false });
+
+  const settingsMenu = (): MenuItem[] => [
+    {
+      key: 'hidden',
+      label: `${prefs.showHidden ? '✓ ' : ''}Tampilkan file tersembunyi${hiddenCount ? ` (${hiddenCount})` : ''}`,
+      onSelect: () => setPrefs({ showHidden: !prefs.showHidden }),
+    },
+    {
+      key: 'sname',
+      label: `${prefs.sortBy === 'name' ? '✓ ' : ''}Urutkan: nama`,
+      separator: true,
+      onSelect: () => setPrefs({ sortBy: 'name' }),
+    },
+    {
+      key: 'ssize',
+      label: `${prefs.sortBy === 'size' ? '✓ ' : ''}Urutkan: ukuran`,
+      onSelect: () => setPrefs({ sortBy: 'size' }),
+    },
+    {
+      key: 'stime',
+      label: `${prefs.sortBy === 'mtime' ? '✓ ' : ''}Urutkan: tanggal diubah`,
+      onSelect: () => setPrefs({ sortBy: 'mtime' }),
+    },
+    {
+      key: 'desc',
+      label: `${prefs.desc ? '✓ ' : ''}Urutan terbalik`,
+      onSelect: () => setPrefs({ desc: !prefs.desc }),
+    },
+  ];
+
+  const colSpan = 5;
   return (
     <div>
       <PageHeader
         icon={<FolderOpen className="h-5 w-5" />}
         title="File Manager"
-        description="Jelajahi, unggah, edit, dan kelola file di VM ini."
+        description="Jelajahi, unggah, edit, salin, dan kelola file di VM ini. Klik file teks untuk langsung mengedit; klik kanan untuk menu lengkap."
       />
       <div className="card p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -208,33 +681,68 @@ export function FilesPage() {
             </button>
           ))}
         </div>
-        <nav
-          aria-label="Lokasi"
-          className="mt-3 flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-50 px-4 py-2.5 font-mono text-sm"
-        >
-          <button
-            type="button"
-            className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
-            onClick={() => go('/')}
+
+        {editPath === null ? (
+          <nav
+            aria-label="Lokasi"
+            className="mt-3 flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-50 px-4 py-2.5 font-mono text-sm"
           >
-            /
-          </button>
-          {crumbs.map((c, i) => (
-            <span key={i} className="flex items-center gap-0.5">
-              <button
-                type="button"
-                className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
-                onClick={() => go(`/${crumbs.slice(0, i + 1).join('/')}`)}
-              >
-                {c}
-              </button>
-              {i < crumbs.length - 1 && (
-                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
-              )}
-            </span>
-          ))}
-        </nav>
-        <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
+              onClick={() => go('/')}
+            >
+              /
+            </button>
+            {crumbs.map((c, i) => (
+              <span key={i} className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
+                  onClick={() => go(`/${crumbs.slice(0, i + 1).join('/')}`)}
+                >
+                  {c}
+                </button>
+                {i < crumbs.length - 1 && (
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+                )}
+              </span>
+            ))}
+            <button
+              type="button"
+              aria-label="Ketik path"
+              title="Ketik path"
+              className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-navy"
+              onClick={() => setEditPath(path)}
+            >
+              <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          </nav>
+        ) : (
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              if (editPath.startsWith('/')) go(editPath.replace(/\/+$/, '') || '/');
+              else toast.show('error', 'Path harus diawali / (contoh: /var/www).');
+            }}
+          >
+            <input
+              aria-label="Path"
+              autoFocus
+              value={editPath}
+              onChange={(e) => setEditPath(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setEditPath(null)}
+              className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 font-mono text-sm"
+            />
+            <Button type="submit">Buka</Button>
+            <Button variant="ghost" onClick={() => setEditPath(null)}>
+              Batal
+            </Button>
+          </form>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
             variant="ghost"
             icon={<ArrowUp className="h-4 w-4" />}
@@ -245,188 +753,356 @@ export function FilesPage() {
           </Button>
           <Button
             variant="secondary"
-            icon={<FolderPlus className="h-4 w-4" />}
-            onClick={() => setDialog({ kind: 'mkdir' })}
+            icon={<FilePlus className="h-4 w-4" />}
+            onClick={(e) =>
+              openMenuBelow(e.currentTarget, [
+                {
+                  key: 'nf',
+                  label: 'File baru',
+                  icon: <FilePlus className="h-4 w-4" />,
+                  onSelect: () => {
+                    setName('');
+                    setDialog({ kind: 'newfile' });
+                  },
+                },
+                {
+                  key: 'nd',
+                  label: 'Folder baru',
+                  icon: <FolderPlus className="h-4 w-4" />,
+                  onSelect: () => {
+                    setName('');
+                    setDialog({ kind: 'mkdir' });
+                  },
+                },
+              ])
+            }
           >
-            Folder baru
+            Baru <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
           </Button>
           <Button
             icon={<Upload className="h-4 w-4" />}
-            onClick={() => fileInput.current?.click()}
-            loading={progress !== null}
+            loading={uploading}
+            onClick={(e) =>
+              openMenuBelow(e.currentTarget, [
+                {
+                  key: 'pc',
+                  label: 'Dari komputer...',
+                  icon: <Upload className="h-4 w-4" />,
+                  onSelect: () => fileInput.current?.click(),
+                },
+                {
+                  key: 'url',
+                  label: 'Dari URL / Google Drive...',
+                  icon: <Link2 className="h-4 w-4" />,
+                  onSelect: () => setDialog({ kind: 'uploadUrl' }),
+                },
+              ])
+            }
           >
-            Unggah file
+            Unggah <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
           </Button>
           <input
             ref={fileInput}
             type="file"
             multiple
             hidden
-            onChange={(e) => void upload(e.target.files)}
+            onChange={(e) => {
+              startUploads(Array.from(e.target.files ?? []));
+              e.target.value = '';
+            }}
           />
           <Button
             variant="ghost"
-            icon={<Archive className="h-4 w-4" />}
-            disabled={selected.size === 0}
-            onClick={() => {
-              setName(`arsip-${Date.now().toString(36)}.tar.gz`);
-              setDialog({ kind: 'archive' });
-            }}
+            icon={<ClipboardPaste className="h-4 w-4" />}
+            disabled={!clip}
+            loading={paste.isPending}
+            onClick={doPaste}
+            title={clip ? `${clip.names.length} item dari ${clip.dir}` : 'Salin atau potong dulu'}
           >
-            Arsipkan ({selected.size})
+            Tempel{clip ? ` (${clip.names.length})` : ''}
           </Button>
+          <div className="relative ml-auto flex items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 h-4 w-4 text-slate-400"
+            />
+            <input
+              aria-label="Cari di folder ini"
+              placeholder="Cari di folder ini"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="h-10 w-44 rounded-lg border border-slate-300 pr-2 pl-8 text-sm sm:w-56"
+            />
+          </div>
+          <Button
+            variant="ghost"
+            aria-label="Muat ulang"
+            title="Muat ulang"
+            icon={<RefreshCw className={`h-4 w-4 ${list.isFetching ? 'animate-spin' : ''}`} />}
+            onClick={() => void refresh()}
+          />
+          <Button
+            variant="ghost"
+            aria-label="Pengaturan tampilan"
+            title="Pengaturan tampilan"
+            icon={<Settings2 className="h-4 w-4" />}
+            onClick={(e) => openMenuBelow(e.currentTarget, settingsMenu())}
+          />
         </div>
-        {progress !== null && (
-          <div className="mt-3">
-            <ProgressBar percent={progress} label="Progres unggah" />
-            <p className="mt-1 text-xs text-slate-600">Mengunggah {progress}%</p>
+
+        {clip && (
+          <p className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            <span>
+              {clip.names.length} item {clip.mode === 'copy' ? 'disalin' : 'dipotong'} dari{' '}
+              <code>{clip.dir}</code>. Buka folder tujuan lalu klik Tempel (Ctrl+V).
+            </span>
+            <button
+              type="button"
+              className="ml-auto inline-flex items-center gap-1 text-xs underline"
+              onClick={() => setClip(null)}
+            >
+              <X aria-hidden="true" className="h-3 w-3" /> Batalkan
+            </button>
+          </p>
+        )}
+
+        {selected.size > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-navy/20 bg-navy/5 px-3 py-2">
+            <span className="text-sm font-medium text-navy">
+              {selected.size} dipilih{selectedSize > 0 ? ` · ${formatBytes(selectedSize)}` : ''}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Copy className="h-3.5 w-3.5" />}
+              onClick={() => setClipboard('copy', [...selected])}
+            >
+              Salin
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Scissors className="h-3.5 w-3.5" />}
+              onClick={() => setClipboard('cut', [...selected])}
+            >
+              Potong
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Archive className="h-3.5 w-3.5" />}
+              onClick={() => {
+                setName(`arsip-${Date.now().toString(36)}.tar.gz`);
+                setDialog({ kind: 'archive', names: [...selected] });
+              }}
+            >
+              Arsipkan
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="!text-error"
+              icon={<Trash2 className="h-3.5 w-3.5" />}
+              onClick={() => setDialog({ kind: 'delete', names: [...selected] })}
+            >
+              Hapus
+            </Button>
+            <button
+              type="button"
+              className="ml-auto text-xs text-slate-600 underline"
+              onClick={() => setSelected(new Set())}
+            >
+              Batal pilih
+            </button>
+          </div>
+        )}
+
+        {uploads.length > 0 && (
+          <div className="mt-3 rounded-lg border border-slate-200 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-medium text-slate-800">Unggahan</span>
+              {!uploading && (
+                <button
+                  type="button"
+                  className="text-xs text-slate-600 underline"
+                  onClick={() => setUploads([])}
+                >
+                  Bersihkan daftar
+                </button>
+              )}
+            </div>
+            <ul className="flex flex-col gap-2">
+              {uploads.map((u) => (
+                <li key={u.id} className="text-sm">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate">{u.file.name}</span>
+                    <span className="shrink-0 text-xs text-slate-500">
+                      {formatBytes(u.file.size)} ·{' '}
+                      {u.status === 'done'
+                        ? 'Selesai'
+                        : u.status === 'error'
+                          ? 'Gagal'
+                          : u.status === 'queued'
+                            ? 'Menunggu'
+                            : `${u.percent}%`}
+                    </span>
+                  </div>
+                  {(u.status === 'uploading' || u.status === 'queued') && (
+                    <ProgressBar percent={u.percent} label={`Unggah ${u.file.name}`} />
+                  )}
+                  {u.status === 'error' && (
+                    <p className="mt-1 text-xs text-error">
+                      {u.error}{' '}
+                      {u.code === 'exists' && (
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => retryOverwrite(u)}
+                        >
+                          Timpa file yang ada
+                        </button>
+                      )}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
 
-      <div className="card mt-4 overflow-x-auto">
+      <div
+        className={`card relative mt-4 overflow-x-auto ${dragging ? 'ring-2 ring-info' : ''}`}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          openMenuAt(ev.clientX, ev.clientY, backgroundMenu());
+        }}
+        onDragOver={(ev) => {
+          if (ev.dataTransfer.types.includes('Files')) {
+            ev.preventDefault();
+            setDragging(true);
+          }
+        }}
+        onDragLeave={(ev) => {
+          if (!ev.currentTarget.contains(ev.relatedTarget as Node)) setDragging(false);
+        }}
+        onDrop={onDrop}
+      >
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-lg font-semibold text-info">
+            Lepaskan file untuk mengunggah ke {path}
+          </div>
+        )}
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase">
             <tr>
-              <th className="w-10 px-4 py-3" />
-              <th className="px-4 py-3 font-semibold">Nama</th>
-              <th className="px-4 py-3 font-semibold">Ukuran</th>
-              <th className="px-4 py-3 font-semibold">Izin</th>
-              <th className="px-4 py-3 font-semibold">Diubah</th>
-              <th className="px-4 py-3 font-semibold">Aksi</th>
+              <th className="w-10 px-4 py-3">
+                <input
+                  type="checkbox"
+                  aria-label="Pilih semua"
+                  checked={allSelected}
+                  onChange={() =>
+                    setSelected(allSelected ? new Set() : new Set(items.map((e) => e.name)))
+                  }
+                />
+              </th>
+              <th className="px-4 py-3 font-semibold">
+                <button type="button" onClick={() => sortBy('name')}>
+                  Nama{sortIndicator('name')}
+                </button>
+              </th>
+              <th className="px-4 py-3 font-semibold">
+                <button type="button" onClick={() => sortBy('size')}>
+                  Ukuran{sortIndicator('size')}
+                </button>
+              </th>
+              <th className="hidden px-4 py-3 font-semibold md:table-cell">Izin</th>
+              <th className="px-4 py-3 font-semibold">
+                <button type="button" onClick={() => sortBy('mtime')}>
+                  Diubah{sortIndicator('mtime')}
+                </button>
+              </th>
+              <th className="w-12 px-2 py-3">
+                <span className="sr-only">Menu</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {list.isLoading &&
               [0, 1, 2].map((i) => (
                 <tr key={i}>
-                  <td colSpan={6} className="px-4 py-3">
+                  <td colSpan={colSpan + 1} className="px-4 py-3">
                     <Skeleton />
                   </td>
                 </tr>
               ))}
             {list.error && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-error" role="alert">
+                <td colSpan={colSpan + 1} className="px-4 py-8 text-center text-error" role="alert">
                   {list.error.message}
                 </td>
               </tr>
             )}
             {list.data && items.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-12 text-center text-slate-500">
-                  Folder ini kosong. Unggah file atau buat folder baru.
+                <td colSpan={colSpan + 1} className="px-4 py-12 text-center text-slate-500">
+                  {filter
+                    ? `Tidak ada yang cocok dengan "${filter}".`
+                    : hiddenCount > 0 && !prefs.showHidden
+                      ? `Folder ini hanya berisi ${hiddenCount} file tersembunyi. Nyalakan "Tampilkan file tersembunyi" di pengaturan (ikon roda gigi).`
+                      : 'Folder ini kosong. Seret file ke sini untuk mengunggah, atau klik kanan untuk membuat file dan folder baru.'}
                 </td>
               </tr>
             )}
-            {items.map((e) => (
-              <tr key={e.name} className="transition-colors hover:bg-slate-50/70">
-                <td className="px-4 py-2.5">
-                  <input
-                    type="checkbox"
-                    aria-label={`Pilih ${e.name}`}
-                    checked={selected.has(e.name)}
-                    onChange={() => toggle(e.name)}
-                  />
-                </td>
-                <td className="px-4 py-2.5">
-                  {e.type === 'dir' ? (
+            {items.map((e) => {
+              const cut = clip?.mode === 'cut' && clip.dir === path && clip.names.includes(e.name);
+              return (
+                <tr
+                  key={e.name}
+                  onContextMenu={(ev) => onRowContext(ev, e)}
+                  onDoubleClick={() => undefined}
+                  className={`transition-colors ${selected.has(e.name) ? 'bg-blue-50/70' : 'hover:bg-slate-50/70'} ${cut ? 'opacity-50' : ''}`}
+                >
+                  <td className="px-4 py-2.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih ${e.name}`}
+                      checked={selected.has(e.name)}
+                      onChange={() => toggle(e.name)}
+                    />
+                  </td>
+                  <td className="px-4 py-2.5">
                     <button
                       type="button"
-                      className="inline-flex items-center gap-2 font-medium text-navy hover:underline"
-                      onClick={() => go(joinPath(path, e.name))}
+                      className="inline-flex max-w-full items-center gap-2 text-left font-medium text-navy hover:underline"
+                      title={kindOf(e) === 'text' ? 'Klik untuk mengedit' : 'Klik untuk membuka'}
+                      onClick={(ev) => (ev.ctrlKey || ev.metaKey ? toggle(e.name) : open(e))}
                     >
-                      <Folder aria-hidden="true" className="h-4 w-4 shrink-0 text-amber-500" />
-                      {e.name}
+                      <EntryIcon e={e} />
+                      <span className="truncate">{e.name}</span>
                     </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-2">
-                      {e.isLink ? (
-                        <Link2 aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
-                      ) : isArchive(e.name) ? (
-                        <FileArchive
-                          aria-hidden="true"
-                          className="h-4 w-4 shrink-0 text-violet-500"
-                        />
-                      ) : (
-                        <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
-                      )}
-                      {e.name}
-                    </span>
-                  )}
-                </td>
-                <td className="px-4 py-2.5 text-slate-600">
-                  {e.type === 'dir' ? '-' : formatBytes(e.size)}
-                </td>
-                <td className="px-4 py-2.5 font-mono text-xs">{e.mode}</td>
-                <td className="px-4 py-2.5 text-slate-600">{formatTime(e.mtime)}</td>
-                <td className="px-4 py-2.5">
-                  <div className="flex flex-wrap gap-1">
-                    {e.type === 'file' && (
-                      <ButtonAnchor
-                        size="sm"
-                        href={`/api/vms/${vmId}/files/download?path=${encodeURIComponent(joinPath(path, e.name))}`}
-                      >
-                        Unduh
-                      </ButtonAnchor>
-                    )}
-                    {e.type === 'file' && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setEditing(joinPath(path, e.name))}
-                      >
-                        Edit
-                      </Button>
-                    )}
-                    {e.type === 'file' && isArchive(e.name) && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          act.mutate({
-                            endpoint: 'extract',
-                            body: { path: joinPath(path, e.name), destDir: path },
-                            ok: `${e.name} diekstrak.`,
-                          })
-                        }
-                      >
-                        Ekstrak
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setName(e.name);
-                        setDialog({ kind: 'rename', entry: e });
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600">
+                    {e.type === 'dir' ? '-' : formatBytes(e.size)}
+                  </td>
+                  <td className="hidden px-4 py-2.5 font-mono text-xs md:table-cell">{e.mode}</td>
+                  <td className="px-4 py-2.5 text-slate-600">{formatTime(e.mtime)}</td>
+                  <td className="px-2 py-2.5">
+                    <button
+                      type="button"
+                      aria-label={`Menu ${e.name}`}
+                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy"
+                      onClick={(ev) => {
+                        if (!selected.has(e.name)) setSelected(new Set([e.name]));
+                        openMenuBelow(ev.currentTarget, entryMenu(e));
                       }}
                     >
-                      Ganti nama
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setMode(e.mode);
-                        setRecursive(false);
-                        setDialog({ kind: 'chmod', entry: e });
-                      }}
-                    >
-                      Izin
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="!text-error"
-                      onClick={() => setDialog({ kind: 'delete', entry: e })}
-                    >
-                      Hapus
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -435,24 +1111,37 @@ export function FilesPage() {
           <Badge tone="warning">Hanya 5000 item pertama yang ditampilkan.</Badge>
         </p>
       )}
+      <p className="mt-2 text-xs text-slate-500">
+        Pintasan: Ctrl+C/X/V salin-potong-tempel, Delete hapus, F2 ganti nama, Ctrl+A pilih semua,
+        Backspace naik folder.
+      </p>
+
+      <OperationLog vmId={vmId} />
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      )}
 
       <Modal
-        open={dialog?.kind === 'mkdir'}
-        title="Folder baru"
-        onClose={close}
+        open={dialog?.kind === 'mkdir' || dialog?.kind === 'newfile'}
+        title={dialog?.kind === 'newfile' ? 'File baru' : 'Folder baru'}
+        onClose={closeDialog}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" onClick={closeDialog}>
               Batal
             </Button>
             <Button
-              loading={act.isPending}
+              loading={act.isPending || createFile.isPending}
+              disabled={!name.trim()}
               onClick={() =>
-                act.mutate({
-                  endpoint: 'mkdir',
-                  body: { path: joinPath(path, name) },
-                  ok: `Folder ${name} dibuat.`,
-                })
+                dialog?.kind === 'newfile'
+                  ? createFile.mutate(name.trim())
+                  : act.mutate({
+                      endpoint: 'mkdir',
+                      body: { path: joinPath(path, name.trim()) },
+                      ok: `Folder ${name.trim()} dibuat.`,
+                    })
               }
             >
               Buat
@@ -460,29 +1149,53 @@ export function FilesPage() {
           </>
         }
       >
-        <Input
-          label="Nama folder"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          autoFocus
-        />
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            if (!name.trim()) return;
+            if (dialog?.kind === 'newfile') createFile.mutate(name.trim());
+            else
+              act.mutate({
+                endpoint: 'mkdir',
+                body: { path: joinPath(path, name.trim()) },
+                ok: `Folder ${name.trim()} dibuat.`,
+              });
+          }}
+        >
+          <Input
+            label={dialog?.kind === 'newfile' ? 'Nama file' : 'Nama folder'}
+            hint={
+              dialog?.kind === 'newfile'
+                ? 'Contoh: index.html, .env, catatan.txt. File dibuat kosong lalu langsung dibuka di editor.'
+                : undefined
+            }
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+          />
+        </form>
       </Modal>
+
       <Modal
         open={dialog?.kind === 'rename'}
         title="Ganti nama"
-        onClose={close}
+        onClose={closeDialog}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" onClick={closeDialog}>
               Batal
             </Button>
             <Button
               loading={act.isPending}
+              disabled={!name.trim()}
               onClick={() =>
                 dialog?.kind === 'rename' &&
                 act.mutate({
                   endpoint: 'rename',
-                  body: { from: joinPath(path, dialog.entry.name), to: joinPath(path, name) },
+                  body: {
+                    from: joinPath(path, dialog.entry.name),
+                    to: joinPath(path, name.trim()),
+                  },
                   ok: 'Nama diganti.',
                 })
               }
@@ -492,15 +1205,33 @@ export function FilesPage() {
           </>
         }
       >
-        <Input label="Nama baru" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <form
+          onSubmit={(ev) => {
+            ev.preventDefault();
+            if (dialog?.kind === 'rename' && name.trim())
+              act.mutate({
+                endpoint: 'rename',
+                body: { from: joinPath(path, dialog.entry.name), to: joinPath(path, name.trim()) },
+                ok: 'Nama diganti.',
+              });
+          }}
+        >
+          <Input
+            label="Nama baru"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+          />
+        </form>
       </Modal>
+
       <Modal
         open={dialog?.kind === 'chmod'}
         title="Ubah izin"
-        onClose={close}
+        onClose={closeDialog}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" onClick={closeDialog}>
               Batal
             </Button>
             <Button
@@ -536,25 +1267,28 @@ export function FilesPage() {
           </label>
         )}
       </Modal>
+
       <Modal
         open={dialog?.kind === 'archive'}
         title="Buat arsip"
-        onClose={close}
+        onClose={closeDialog}
         footer={
           <>
-            <Button variant="ghost" onClick={close}>
+            <Button variant="ghost" onClick={closeDialog}>
               Batal
             </Button>
             <Button
               loading={act.isPending}
+              disabled={!name.trim()}
               onClick={() =>
+                dialog?.kind === 'archive' &&
                 act.mutate({
                   endpoint: 'archive',
                   body: {
-                    paths: [...selected].map((n) => joinPath(path, n)),
-                    dest: joinPath(path, name),
+                    paths: dialog.names.map((n) => joinPath(path, n)),
+                    dest: joinPath(path, name.trim()),
                   },
-                  ok: `Arsip ${name} dibuat.`,
+                  ok: `Arsip ${name.trim()} dibuat.`,
                 })
               }
             >
@@ -567,34 +1301,99 @@ export function FilesPage() {
           label="Nama arsip"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          hint="Akhiri dengan .zip, .tar.gz, atau .tgz."
+          hint="Akhiri dengan .zip, .tar.gz, atau .tgz. Format .zip butuh paket zip di VM (menu Aplikasi, Alat dasar)."
         />
       </Modal>
+
       <ConfirmDialog
         open={dialog?.kind === 'delete'}
-        title={`Hapus ${dialog?.kind === 'delete' ? dialog.entry.name : ''}`}
+        title={
+          dialog?.kind === 'delete' && dialog.names.length > 1
+            ? `Hapus ${dialog.names.length} item`
+            : `Hapus ${dialog?.kind === 'delete' ? dialog.names[0] : ''}`
+        }
         message={
-          dialog?.kind === 'delete' && dialog.entry.type === 'dir'
-            ? 'Folder beserta seluruh isinya akan dihapus permanen dari VM.'
-            : 'File akan dihapus permanen dari VM.'
+          dialog?.kind === 'delete'
+            ? dialog.names.length > 1
+              ? `${dialog.names.length} item yang dipilih (termasuk isi folder) akan dihapus permanen dari VM dan tidak bisa dikembalikan.`
+              : byName(dialog.names[0]!)?.type === 'dir'
+                ? 'Folder beserta seluruh isinya akan dihapus permanen dari VM.'
+                : 'File akan dihapus permanen dari VM.'
+            : ''
         }
         requireText={
-          dialog?.kind === 'delete' && dialog.entry.type === 'dir' ? dialog.entry.name : undefined
+          dialog?.kind === 'delete'
+            ? dialog.names.length > 1
+              ? 'hapus'
+              : byName(dialog.names[0]!)?.type === 'dir'
+                ? dialog.names[0]
+                : undefined
+            : undefined
         }
         confirmLabel="Hapus"
-        loading={act.isPending}
-        onConfirm={() =>
-          dialog?.kind === 'delete' &&
-          act.mutate({
-            endpoint: 'delete',
-            body: { path: joinPath(path, dialog.entry.name) },
-            ok: `${dialog.entry.name} dihapus.`,
-          })
-        }
-        onCancel={close}
+        loading={removeMany.isPending}
+        onConfirm={() => dialog?.kind === 'delete' && removeMany.mutate(dialog.names)}
+        onCancel={closeDialog}
       />
+
+      <ExtractDialog
+        archive={dialog?.kind === 'extract' ? dialog.name : null}
+        dir={path}
+        loading={extract.isPending}
+        onClose={closeDialog}
+        onExtract={(o) => dialog?.kind === 'extract' && extract.mutate({ name: dialog.name, ...o })}
+      />
+
+      <UploadUrlDialog
+        vmId={vmId}
+        dir={path}
+        open={dialog?.kind === 'uploadUrl'}
+        onClose={closeDialog}
+        onDone={() => void refresh()}
+      />
+
+      <Modal
+        open={dialog?.kind === 'binary'}
+        title={dialog?.kind === 'binary' ? dialog.entry.name : ''}
+        onClose={closeDialog}
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeDialog}>
+              Tutup
+            </Button>
+            {dialog?.kind === 'binary' && dialog.entry.size <= EDIT_LIMIT_BYTES && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setEditing(joinPath(path, dialog.entry.name));
+                  closeDialog();
+                }}
+              >
+                Coba buka sebagai teks
+              </Button>
+            )}
+            {dialog?.kind === 'binary' && (
+              <ButtonAnchor
+                href={`${base}/download?path=${encodeURIComponent(joinPath(path, dialog.entry.name))}`}
+              >
+                Unduh
+              </ButtonAnchor>
+            )}
+          </>
+        }
+      >
+        {dialog?.kind === 'binary' && (
+          <p>
+            File ini ({formatBytes(dialog.entry.size)}) bukan teks biasa atau terlalu besar untuk
+            editor, jadi tidak dibuka di browser. Unduh untuk melihat isinya.
+          </p>
+        )}
+      </Modal>
+
+      <ImagePreview vmId={vmId} path={preview} onClose={() => setPreview(null)} />
+
       {editing && (
-        <Editor
+        <FileEditor
           vmId={vmId}
           path={editing}
           onClose={() => {

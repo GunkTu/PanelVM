@@ -8,9 +8,11 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  /** Lebar besar (editor, pratinjau). */
+  xl?: boolean;
 }
 
-export function Modal({ open, title, onClose, children, footer, wide }: ModalProps) {
+export function Modal({ open, title, onClose, children, footer, wide, xl }: ModalProps) {
   const titleId = useId();
 
   useEffect(() => {
@@ -29,7 +31,7 @@ export function Modal({ open, title, onClose, children, footer, wide }: ModalPro
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-(--shadow-pop) animate-pop-in sm:rounded-2xl ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
+        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-(--shadow-pop) animate-pop-in sm:rounded-2xl ${xl ? 'sm:max-w-5xl' : wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
           <h2 id={titleId} className="min-w-0 truncate text-lg font-semibold text-navy">
