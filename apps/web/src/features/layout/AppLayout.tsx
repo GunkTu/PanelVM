@@ -15,6 +15,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LogOut,
+  Megaphone,
   Menu,
   Network,
   Package,
@@ -35,6 +36,7 @@ import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
 import type { NotificationItem, Vm } from '../../lib/types';
 import { useMe } from '../auth/AuthContext';
+import { AnnouncementGate } from '../announcements/AnnouncementGate';
 import { RestartVmButton } from './RestartVmButton';
 
 const statusTone: Record<Vm['status'], BadgeTone> = {
@@ -73,6 +75,7 @@ const ADMIN_TITLES: Record<string, string> = {
   '/admin/vms': 'Kelola VM',
   '/admin/users': 'Kelola Pengguna',
   '/account': 'Akun Saya',
+  '/admin/announcements': 'Pengumuman',
   '/admin/maintenance': 'Mode Maintenance',
   '/admin/audit': 'Audit Log',
   '/admin/previews': 'Preview Live',
@@ -285,6 +288,7 @@ export function AppLayout() {
           { to: '/admin/users', label: 'Kelola Pengguna', icon: Users },
           { to: '/admin/previews', label: 'Preview Live', icon: Radio },
           { to: '/admin/proxmox', label: 'Proxmox', icon: Cloud },
+          { to: '/admin/announcements', label: 'Pengumuman', icon: Megaphone },
           { to: '/admin/maintenance', label: 'Maintenance', icon: Construction },
           { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },
         ]
@@ -298,6 +302,7 @@ export function AppLayout() {
 
   return (
     <div className="min-h-screen lg:flex">
+      <AnnouncementGate />
       {menuOpen && (
         <div
           aria-hidden="true"

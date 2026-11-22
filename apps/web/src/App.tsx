@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AccountPage } from './features/account/AccountPage';
+import { AdminAnnouncementsPage } from './features/admin/AdminAnnouncementsPage';
 import { AdminAuditPage } from './features/admin/AdminAuditPage';
 import { AdminMaintenancePage } from './features/admin/AdminMaintenancePage';
 import { AdminPreviewsPage } from './features/admin/AdminPreviewsPage';
@@ -106,6 +107,14 @@ export function App() {
             element={
               <RequireAuth admin>
                 <AdminMaintenancePage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/announcements"
+            element={
+              <RequireAuth admin>
+                <AdminAnnouncementsPage />
               </RequireAuth>
             }
           />
