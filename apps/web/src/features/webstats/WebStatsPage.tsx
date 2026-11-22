@@ -53,6 +53,7 @@ interface Detail {
   domain: string;
   kind: 'site' | 'app';
   siteId: string | null;
+  siteKind: 'laravel' | 'php' | 'static' | null;
   webServer: 'nginx' | 'apache';
   lastCollectedAt: number | null;
   totals: Totals;
@@ -89,6 +90,95 @@ function Kpi({
       </p>
       <p className="mt-2 text-2xl font-semibold text-navy">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+type LogType = 'access' | 'error' | 'laravel';
+
+/** Log respons situs: N baris terakhir access log, error log, atau laravel.log, dengan penyaring teks. */
+function LogPanel({ vmId, domain, laravel }: { vmId: string; domain: string; laravel: boolean }) {
+  const [type, setType] = useState<LogType>('access');
+  const [lines, setLines] = useState(200);
+  const [filter, setFilter] = useState('');
+  const [applied, setApplied] = useState('');
+  const log = useQuery({
+    queryKey: ['webstats-log', vmId, domain, type, lines, applied],
+    retry: false,
+    queryFn: () =>
+      api<{ path: string; missing: boolean; log: string }>(
+        `/api/vms/${vmId}/webstats/logs?domain=${encodeURIComponent(domain)}&type=${type}&lines=${lines}&filter=${encodeURIComponent(applied)}`,
+      ),
+  });
+  const items: { key: LogType; label: string }[] = [
+    { key: 'access', label: 'Akses' },
+    { key: 'error', label: 'Error' },
+    ...(laravel ? [{ key: 'laravel' as const, label: 'Laravel' }] : []),
+  ];
+  return (
+    <div className="mt-8">
+      <SectionTitle>Log respons</SectionTitle>
+      <div className="card p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs<LogType> label="Jenis log" items={items} value={type} onChange={setType} />
+          <select
+            aria-label="Jumlah baris"
+            className="h-9 px-2 text-sm"
+            value={lines}
+            onChange={(e) => setLines(Number(e.target.value))}
+          >
+            {[100, 200, 500].map((n) => (
+              <option key={n} value={n}>
+                {n} baris
+              </option>
+            ))}
+          </select>
+          <form
+            className="flex min-w-0 flex-1 gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setApplied(filter.trim());
+            }}
+          >
+            <input
+              aria-label="Saring log"
+              placeholder="Saring teks (mis. 500, /api, 1.2.3.4)"
+              maxLength={100}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              className="h-9 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm"
+            />
+            <Button type="submit" variant="ghost" size="sm">
+              Saring
+            </Button>
+          </form>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<RefreshCw className={`h-3.5 w-3.5 ${log.isFetching ? 'animate-spin' : ''}`} />}
+            onClick={() => void log.refetch()}
+          >
+            Muat ulang
+          </Button>
+        </div>
+        {log.error && (
+          <p role="alert" className="mt-3 text-sm text-error">
+            {log.error.message}
+          </p>
+        )}
+        {log.data?.missing && (
+          <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">
+            Berkas log belum ada (<code>{log.data.path}</code>). Log dibuat saat situs menerima
+            permintaan atau terjadi error.
+          </p>
+        )}
+        {log.data && !log.data.missing && (
+          <pre className="mt-3 max-h-96 overflow-auto rounded-xl bg-slate-900 p-3 text-xs leading-5 whitespace-pre-wrap text-slate-100">
+            {log.data.log ||
+              (applied ? 'Tidak ada baris yang cocok dengan penyaring.' : 'Log masih kosong.')}
+          </pre>
+        )}
+      </div>
     </div>
   );
 }
@@ -415,6 +505,10 @@ export function WebStatsPage() {
                 ]}
               />
             </div>
+          )}
+
+          {selected && active && (
+            <LogPanel vmId={vmId} domain={selected} laravel={active.siteKind === 'laravel'} />
           )}
 
           {selected && active && (

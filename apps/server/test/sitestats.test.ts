@@ -144,11 +144,12 @@ describe('skrip dan penguraian keluaran', () => {
 
 // --- pengumpul dan API ---
 const chunks: Record<string, string[]> = {};
+let logOut: ((command: string) => string) | null = null;
 const execLog: { command: string; stdin: string }[] = [];
 const fake = await startFakeSsh({
   execLog,
-  execOut: (_c, stdin) => {
-    if (!stdin.includes('PANELVM_LIST')) return '';
+  execOut: (c, stdin) => {
+    if (!stdin.includes('PANELVM_LIST')) return logOut?.(c) ?? '';
     const list = stdin.split("<<'PANELVM_LIST'\n")[1]!.split('PANELVM_LIST')[0]!;
     let out = '';
     for (const l of list.split('\n').filter(Boolean)) {
@@ -374,5 +375,67 @@ describe('API statistik web', () => {
       (await call(app, admin, 'GET', `/api/vms/${other2}/webstats/domain?domain=blog.contoh.com`))
         .statusCode,
     ).toBe(404);
+  });
+});
+
+describe('log respons situs', () => {
+  const url = (q: string) => `/api/vms/${vmId}/webstats/logs?${q}`;
+
+  it('otorisasi dan masukan: login wajib, client lain 404, tipe/baris/penyaring divalidasi', async () => {
+    expect((await call(app, null, 'GET', url('domain=blog.contoh.com'))).statusCode).toBe(401);
+    expect((await call(app, other, 'GET', url('domain=blog.contoh.com'))).statusCode).toBe(404);
+    expect((await call(app, owner, 'GET', url('domain=orang.lain.com'))).statusCode).toBe(404);
+    expect(
+      (await call(app, owner, 'GET', url('domain=blog.contoh.com&type=passwd'))).statusCode,
+    ).toBe(400);
+    expect((await call(app, owner, 'GET', url('domain=blog.contoh.com&lines=5'))).statusCode).toBe(
+      400,
+    );
+    expect(
+      (await call(app, owner, 'GET', url('domain=blog.contoh.com&lines=9999'))).statusCode,
+    ).toBe(400);
+    expect(
+      (await call(app, owner, 'GET', url(`domain=blog.contoh.com&filter=${'x'.repeat(101)}`)))
+        .statusCode,
+    ).toBe(400);
+  });
+
+  it('log akses/error memakai jalur sesuai web server; penyaring dikirim sebagai argumen ber-quote', async () => {
+    execLog.length = 0;
+    logOut = () => 'baris-1\nbaris-2\n';
+    const a = (
+      await call(app, owner, 'GET', url('domain=blog.contoh.com&type=access&lines=50'))
+    ).json();
+    expect(a).toMatchObject({
+      type: 'access',
+      path: '/var/log/nginx/blog.contoh.com.access.log',
+      missing: false,
+    });
+    expect(a.log).toContain('baris-2');
+    const e = (await call(app, owner, 'GET', url('domain=toko.contoh.com&type=error'))).json();
+    expect(e.path).toBe('/var/log/apache2/toko.contoh.com.error.log');
+
+    execLog.length = 0;
+    const evil = "x'; rm -rf / #";
+    await call(app, owner, 'GET', url(`domain=blog.contoh.com&filter=${encodeURIComponent(evil)}`));
+    const cmd = execLog.map((x) => x.command).find((c) => c.includes('grep'))!;
+    expect(cmd).toContain(String.raw`'x'\''; rm -rf / #'`); // di-quote sebagai satu argumen
+    expect(cmd).toContain("'/var/log/nginx/blog.contoh.com.access.log'");
+  });
+
+  it('berkas tidak ada dijelaskan; log Laravel hanya untuk situs Laravel', async () => {
+    logOut = () => '__NOFILE__\n';
+    const r = (await call(app, owner, 'GET', url('domain=blog.contoh.com'))).json();
+    expect(r).toMatchObject({ missing: true, log: '' });
+    logOut = () => 'laravel baris\n';
+    const l = (await call(app, owner, 'GET', url('domain=blog.contoh.com&type=laravel'))).json();
+    expect(l.path).toBe('/var/www/blog.contoh.com/storage/logs/laravel.log');
+    expect(
+      (await call(app, owner, 'GET', url('domain=toko.contoh.com&type=laravel'))).statusCode,
+    ).toBe(404);
+    expect(
+      (await call(app, owner, 'GET', url('domain=api.contoh.com&type=laravel'))).statusCode,
+    ).toBe(404);
+    logOut = null;
   });
 });

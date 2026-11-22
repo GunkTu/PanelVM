@@ -4,8 +4,10 @@ import { actor, requireActive } from '../../auth/plugin.js';
 import type { Ctx } from '../../context.js';
 import { notFound } from '../../errors.js';
 import { assertVmAccess } from '../../rbac/index.js';
+import { execRemote } from '../../ssh/exec.js';
+import { privOpts, withVm } from '../vms/service.js';
 import { rateLimit } from '../../ratelimit.js';
-import { domainsOf } from './collector.js';
+import { domainsOf, logPath } from './collector.js';
 import { HOUR_MS } from './parse.js';
 
 const RANGES = { '6h': 6, '24h': 24, '5d': 120 } as const;
@@ -149,10 +151,17 @@ export function siteStatsRoutes(app: FastifyInstance, ctx: Ctx): void {
       const at = db
         .prepare('SELECT updated_at AS at FROM site_log_offsets WHERE vm_id = ? AND domain = ?')
         .get(vm.id, domain) as { at: number } | undefined;
+      const siteKind = info.siteId
+        ? ((
+            db.prepare('SELECT kind FROM sites WHERE id = ?').get(info.siteId) as
+              { kind: string } | undefined
+          )?.kind ?? null)
+        : null;
       return {
         range,
         domain,
         kind: info.kind,
+        siteKind,
         siteId: info.siteId,
         webServer: info.webServer,
         intervalSec: ctx.statsCollector.intervalSec,
@@ -176,6 +185,64 @@ export function siteStatsRoutes(app: FastifyInstance, ctx: Ctx): void {
       const vm = assertVmAccess(db, actor(req), vmId, 'sites');
       const processed = await ctx.statsCollector.collectVm(vm);
       return { ok: true, processed };
+    },
+  );
+
+  /**
+   * Log respons situs (akses, error web server, atau laravel.log): N baris terakhir, dengan penyaring teks biasa
+   * opsional. Domain harus milik VM ini; jalur dibuat panel dari domain tervalidasi dan penyaring dikirim sebagai
+   * argumen (bukan disambung ke perintah shell).
+   */
+  app.get(
+    '/api/vms/:vmId/webstats/logs',
+    { config: rateLimit(30), onRequest: requireActive },
+    async (req) => {
+      const { vmId } = vmParams.parse(req.params);
+      const vm = assertVmAccess(db, actor(req), vmId, 'sites');
+      const q = z
+        .object({
+          domain: z.string().min(3).max(253),
+          type: z.enum(['access', 'error', 'laravel']).default('access'),
+          lines: z.coerce.number().int().min(20).max(500).default(200),
+          filter: z.string().max(100).default(''),
+        })
+        .parse(req.query);
+      const info = domainsOf(ctx, vm.id).find((d) => d.domain === q.domain);
+      if (!info) throw notFound('Domain');
+      let path: string;
+      if (q.type === 'laravel') {
+        const site = db
+          .prepare("SELECT root_path FROM sites WHERE id = ? AND kind = 'laravel'")
+          .get(info.siteId ?? '') as { root_path: string } | undefined;
+        if (!site) throw notFound('Log Laravel');
+        path = `${site.root_path}/storage/logs/laravel.log`;
+      } else {
+        path = logPath(info, q.type);
+      }
+      const r = await withVm(ctx, vm, (lease) =>
+        execRemote(
+          lease.client,
+          [
+            'sh',
+            '-c',
+            'if [ ! -f "$1" ]; then echo "__NOFILE__"; exit 0; fi; if [ -n "$2" ]; then tail -n 5000 "$1" | grep -F -- "$2" | tail -n "$3"; else tail -n "$3" "$1"; fi',
+            'sh',
+            path,
+            q.filter,
+            String(q.lines),
+          ],
+          { ...privOpts(vm), timeoutMs: 20_000, maxBytes: 512 * 1024 },
+        ),
+      );
+      const missing = r.stdout.trim() === '__NOFILE__';
+      return {
+        domain: q.domain,
+        type: q.type,
+        path,
+        missing,
+        truncated: r.truncated,
+        log: missing ? '' : r.stdout.slice(-256 * 1024),
+      };
     },
   );
 }

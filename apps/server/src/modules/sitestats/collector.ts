@@ -12,8 +12,11 @@ export interface DomainRef {
 }
 
 /** Lokasi access log yang ditulis konfigurasi situs panel (Nginx: /var/log/nginx, Apache: /var/log/apache2). */
-export const accessLogPath = (d: DomainRef): string =>
-  `/var/log/${d.webServer === 'apache' ? 'apache2' : 'nginx'}/${d.domain}.access.log`;
+export const accessLogPath = (d: DomainRef): string => logPath(d, 'access');
+
+/** Log error web server untuk satu domain (berdampingan dengan access log). */
+export const logPath = (d: DomainRef, type: 'access' | 'error'): string =>
+  `/var/log/${d.webServer === 'apache' ? 'apache2' : 'nginx'}/${d.domain}.${type}.log`;
 
 /** Semua domain milik VM yang dikelola panel: situs web dan aplikasi (Node/Python, selalu Nginx). */
 export function domainsOf(
