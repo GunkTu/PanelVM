@@ -13,12 +13,36 @@ import { execRemote } from '../../ssh/exec.js';
 import { inDir } from '../../ssh/shell.js';
 import type { Lease } from '../../ssh/pool.js';
 import { privOpts, sshTargetFor, withVm } from '../vms/service.js';
-import { assertNotProtected, baseName, dirName, entryName, remotePath } from './paths.js';
+import { toPublicJob } from '../jobs/service.js';
+import { runSteps } from '../software/install.js';
+import { DOWNLOAD_SCRIPT, normalizeDownloadUrl } from '../sites/download.js';
+import {
+  archiveKind,
+  archiveStem,
+  assertNotProtected,
+  baseName,
+  copyName,
+  dirName,
+  entryName,
+  inlineImageType,
+  isInside,
+  joinRemote,
+  remotePath,
+} from './paths.js';
 import { modeString, Sftp, sftpError, typeOfMode } from './sftp.js';
 
 const MAX_EDIT_BYTES = 1024 * 1024;
 const MAX_LIST = 5000;
 const ARCHIVE_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** Meta audit disimpan sebagai JSON; yang rusak dianggap kosong. */
+function parseMeta(raw: string | null): unknown {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 const vmParams = z.object({ vmId: z.string().uuid() });
 const pathQuery = z.object({ path: remotePath });
@@ -225,12 +249,17 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
           );
         const stream = s.raw.createReadStream(path);
         const name = baseName(path);
+        // Pratinjau gambar: hanya jenis gambar aman (tanpa SVG/HTML) dan ukuran wajar; selain itu selalu unduh.
+        const imageType =
+          (req.query as { inline?: string }).inline === '1' && st.size <= 20 * 1024 * 1024
+            ? inlineImageType(name)
+            : null;
         reply
-          .header('Content-Type', 'application/octet-stream')
+          .header('Content-Type', imageType ?? 'application/octet-stream')
           .header('Content-Length', st.size)
           .header(
             'Content-Disposition',
-            `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+            `${imageType ? 'inline' : 'attachment'}; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
           )
           .header('X-Content-Type-Options', 'nosniff');
         rec(req, vm, userId, 'download', path, { bytes: st.size });
@@ -480,27 +509,279 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
     },
   );
 
+  /** Pemeriksaan lewat exec (bukan SFTP): `test` memakai argumen tetap dan kode keluarnya jelas. */
+  const testPath = async (vm: VmRow, lease: Lease, flag: '-e' | '-d' | '-f', path: string) =>
+    (await execRemote(lease.client, ['test', flag, path], privOpts(vm))).code === 0;
+
   app.post(
     '/api/vms/:vmId/files/extract',
     { config: rateLimit(30), onRequest: requireActive },
     async (req) => {
       const { vm, userId } = access(req);
-      const b = z.object({ path: remotePath, destDir: remotePath }).parse(req.body);
-      const zip = b.path.endsWith('.zip');
-      if (!zip && !/\.(tar\.gz|tgz|tar)$/.test(b.path))
-        throw new AppError(400, 'bad_archive', 'Format arsip didukung: .zip, .tar.gz, .tgz, .tar.');
+      const b = z
+        .object({
+          path: remotePath,
+          destDir: remotePath,
+          /** Ekstrak ke folder baru bernama sama dengan arsip (rekomendasi, mencegah isi berserakan). */
+          intoFolder: z.boolean().default(false),
+          /** false = lewati file yang sudah ada; true = timpa. */
+          overwrite: z.boolean().default(false),
+        })
+        .parse(req.body);
+      const kind = archiveKind(baseName(b.path));
+      if (!kind)
+        throw new AppError(
+          400,
+          'bad_archive',
+          'Format arsip yang didukung: .zip, .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz.',
+        );
+      let target = b.destDir;
       await withVm(ctx, vm, async (lease) => {
-        const s = new Sftp(await lease.sftp());
-        if (typeOfMode((await s.stat(b.path)).mode) !== 'file')
-          throw new AppError(400, 'not_a_file', `"${b.path}" bukan file arsip.`);
-        await runOk(vm, lease, ['mkdir', '-p', '--', b.destDir]);
-        const cmd = zip
-          ? ['unzip', '-o', '-q', b.path, '-d', b.destDir]
-          : ['tar', '-xf', b.path, '-C', b.destDir];
+        if (!(await testPath(vm, lease, '-f', b.path)))
+          throw new AppError(
+            404,
+            'no_such_file',
+            `Arsip "${b.path}" tidak ditemukan. Muat ulang daftar file.`,
+          );
+        if (b.intoFolder) {
+          const stem = entryName.parse(archiveStem(baseName(b.path)));
+          let name = stem;
+          for (let n = 2; await testPath(vm, lease, '-e', joinRemote(b.destDir, name)); n++) {
+            if (n > 50)
+              throw new AppError(
+                409,
+                'exists',
+                'Terlalu banyak folder dengan nama serupa. Pilih folder tujuan lain.',
+              );
+            name = `${stem}-${n}`;
+          }
+          target = joinRemote(b.destDir, name);
+        }
+        await runOk(vm, lease, ['mkdir', '-p', '--', target]);
+        const cmd =
+          kind === 'zip'
+            ? ['unzip', b.overwrite ? '-o' : '-n', '-q', b.path, '-d', target]
+            : [
+                'tar',
+                '-xf',
+                b.path,
+                '-C',
+                target,
+                '--no-same-owner',
+                ...(b.overwrite ? [] : ['--skip-old-files']),
+              ];
         await runOk(vm, lease, cmd, ARCHIVE_TIMEOUT_MS);
       });
-      rec(req, vm, userId, 'extract', b.path, { destDir: b.destDir });
-      return { ok: true };
+      rec(req, vm, userId, 'extract', b.path, { destDir: target, overwrite: b.overwrite });
+      return { ok: true, destDir: target };
+    },
+  );
+
+  /** Salin atau pindahkan (potong + tempel). Salinan yang bentrok diberi nama "... (salinan)". */
+  app.post(
+    '/api/vms/:vmId/files/paste',
+    { config: rateLimit(30), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const b = z
+        .object({
+          items: z.array(remotePath).min(1).max(200),
+          destDir: remotePath,
+          mode: z.enum(['copy', 'move']),
+        })
+        .parse(req.body);
+      const results: { from: string; to: string }[] = [];
+      await withVm(ctx, vm, async (lease) => {
+        if (!(await testPath(vm, lease, '-d', b.destDir)))
+          throw new AppError(
+            404,
+            'no_such_dir',
+            `Folder tujuan "${b.destDir}" tidak ada. Pilih folder lain lalu tempel lagi.`,
+          );
+        for (const src of b.items) {
+          assertNotProtected(src);
+          const name = entryName.parse(baseName(src));
+          const isDir = await testPath(vm, lease, '-d', src);
+          if (!isDir && !(await testPath(vm, lease, '-e', src)))
+            throw new AppError(
+              404,
+              'no_such_file',
+              `"${name}" tidak ditemukan lagi (mungkin sudah dihapus atau dipindah). ${results.length} item sebelumnya sudah diproses. Muat ulang daftar file.`,
+            );
+          if (isDir && isInside(src, b.destDir))
+            throw new AppError(
+              400,
+              'into_self',
+              `Folder "${name}" tidak bisa ${b.mode === 'copy' ? 'disalin' : 'dipindah'} ke dalam dirinya sendiri. Pilih folder tujuan lain.`,
+            );
+          if (b.mode === 'move' && dirName(src) === b.destDir)
+            throw new AppError(
+              400,
+              'same_dir',
+              `"${name}" sudah berada di folder ini. Buka folder tujuan yang berbeda lalu tempel.`,
+            );
+          let targetName = name;
+          if (await testPath(vm, lease, '-e', joinRemote(b.destDir, name))) {
+            if (b.mode === 'move')
+              throw new AppError(
+                409,
+                'exists',
+                `"${name}" sudah ada di folder tujuan. Ganti nama salah satunya, atau hapus yang lama dulu. ${results.length} item sebelumnya sudah dipindah.`,
+              );
+            let n = 1;
+            do {
+              targetName = copyName(name, n++, isDir);
+              if (n > 100)
+                throw new AppError(
+                  409,
+                  'exists',
+                  'Terlalu banyak salinan dengan nama serupa. Ganti nama dulu.',
+                );
+            } while (await testPath(vm, lease, '-e', joinRemote(b.destDir, targetName)));
+          }
+          const to = joinRemote(b.destDir, targetName);
+          try {
+            await runOk(
+              vm,
+              lease,
+              b.mode === 'copy' ? ['cp', '-a', '--', src, to] : ['mv', '--', src, to],
+              ARCHIVE_TIMEOUT_MS,
+            );
+          } catch (e) {
+            if (e instanceof AppError && results.length > 0)
+              throw new AppError(
+                e.status,
+                e.code,
+                `${e.message} ${results.length} item sebelumnya sudah diproses.`,
+              );
+            throw e;
+          }
+          results.push({ from: src, to });
+        }
+      });
+      rec(req, vm, userId, b.mode === 'copy' ? 'copy' : 'move', b.destDir, {
+        count: results.length,
+        names: results.slice(0, 5).map((r) => baseName(r.from)),
+      });
+      return { ok: true, items: results };
+    },
+  );
+
+  /** Unduh file dari URL (Google Drive/Dropbox/https langsung) langsung ke VM; dikerjakan sebagai job. */
+  app.post(
+    '/api/vms/:vmId/files/upload-url',
+    { config: rateLimit(5), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const b = z
+        .object({
+          url: z.string().trim().min(1).max(2000),
+          dir: remotePath,
+          filename: entryName,
+          overwrite: z.boolean().default(false),
+        })
+        .parse(req.body);
+      const target = normalizeDownloadUrl(b.url);
+      const final = joinRemote(b.dir, b.filename);
+      const maxDownload = ctx.env.MAX_URL_DEPLOY_MB * 1024 * 1024;
+      await withVm(ctx, vm, async (lease) => {
+        if (!(await testPath(vm, lease, '-d', b.dir)))
+          throw new AppError(404, 'no_such_dir', `Folder tujuan "${b.dir}" tidak ada.`);
+        if (!b.overwrite && (await testPath(vm, lease, '-e', final)))
+          throw new AppError(
+            409,
+            'exists',
+            `"${b.filename}" sudah ada di folder ini. Ganti nama file tujuan, atau centang timpa.`,
+          );
+      });
+      const tmp = `${joinRemote(b.dir, `.${b.filename}`)}.panel-${randomBytes(6).toString('hex')}`;
+      const job = ctx.jobs.start(
+        {
+          vmId: vm.id,
+          userId,
+          ip: req.ip,
+          kind: 'download',
+          title: `Unduh ${b.filename} ke ${b.dir}`,
+          vmName: vm.name,
+        },
+        (log) =>
+          withVm(ctx, vm, async (lease) => {
+            log(
+              `Mengunduh dari ${target.host} langsung ke VM (batas ${ctx.env.MAX_URL_DEPLOY_MB} MB).\n`,
+            );
+            try {
+              await runSteps(
+                lease.client,
+                privOpts(vm),
+                [
+                  {
+                    title: 'Unduh file ke VM',
+                    argv: [
+                      'bash',
+                      '-c',
+                      DOWNLOAD_SCRIPT,
+                      'bash',
+                      target.url,
+                      tmp,
+                      String(maxDownload),
+                    ],
+                    timeoutMs: 65 * 60_000,
+                    hideCommand: true,
+                  },
+                  { title: `Simpan sebagai ${b.filename}`, argv: ['mv', '-f', '--', tmp, final] },
+                ],
+                log,
+              );
+            } finally {
+              await execRemote(lease.client, ['rm', '-f', '--', tmp], privOpts(vm)).catch(() => {});
+            }
+          }),
+      );
+      rec(req, vm, userId, 'upload_url', final, {
+        host: target.host,
+        provider: target.provider,
+        overwrite: b.overwrite,
+      });
+      return toPublicJob(job, false);
+    },
+  );
+
+  /** Log operasi file di VM ini (dari audit log): siapa, kapan, apa, hasilnya. Tanpa isi file. */
+  app.get(
+    '/api/vms/:vmId/files/log',
+    { config: rateLimit(60), onRequest: requireActive },
+    async (req) => {
+      const { vm } = access(req);
+      const { limit } = z
+        .object({ limit: z.coerce.number().int().min(1).max(200).default(50) })
+        .parse(req.query);
+      const rows = ctx.db
+        .prepare(
+          `SELECT a.id, a.ts, a.action, a.target, a.result, a.meta, u.email AS email
+           FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
+           WHERE a.vm_id = ? AND a.action LIKE 'files.%'
+           ORDER BY a.id DESC LIMIT ?`,
+        )
+        .all(vm.id, limit) as {
+        id: number;
+        ts: number;
+        action: string;
+        target: string | null;
+        result: string;
+        meta: string | null;
+        email: string | null;
+      }[];
+      return {
+        items: rows.map((r) => ({
+          id: r.id,
+          ts: r.ts,
+          user: r.email ?? 'sistem',
+          action: r.action.slice('files.'.length),
+          target: r.target,
+          result: r.result,
+          meta: parseMeta(r.meta),
+        })),
+      };
     },
   );
 }

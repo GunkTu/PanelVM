@@ -67,3 +67,45 @@ export const entryName = z
     (n) => !n.includes('/') && !n.includes('\0') && n !== '.' && n !== '..',
     'Nama tidak valid (tanpa "/" dan bukan "." atau "..").',
   );
+
+/** Gabungkan folder dan nama menjadi path absolut. */
+export const joinRemote = (dir: string, name: string): string =>
+  dir === '/' ? `/${name}` : `${dir}/${name}`;
+
+/** Folder `child` berada di dalam (atau sama dengan) `parent`. Dipakai mencegah menyalin folder ke dirinya sendiri. */
+export const isInside = (parent: string, child: string): boolean =>
+  child === parent || child.startsWith(parent === '/' ? '/' : `${parent}/`);
+
+/**
+ * Nama untuk salinan yang bentrok: "laporan.txt" -> "laporan (salinan).txt" -> "laporan (salinan 2).txt".
+ * Folder tidak punya ekstensi. File tersembunyi (".env") dianggap tanpa ekstensi.
+ */
+export function copyName(name: string, n: number, isDir: boolean): string {
+  const dot = isDir ? -1 : name.lastIndexOf('.');
+  const hasExt = dot > 0 && dot < name.length - 1;
+  const stem = hasExt ? name.slice(0, dot) : name;
+  const ext = hasExt ? name.slice(dot) : '';
+  return `${stem} (salinan${n > 1 ? ` ${n}` : ''})${ext}`;
+}
+
+const TAR_RE = /\.(tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i;
+export const archiveKind = (name: string): 'zip' | 'tar' | null =>
+  /\.zip$/i.test(name) ? 'zip' : TAR_RE.test(name) ? 'tar' : null;
+/** Nama folder tujuan ekstrak dari nama arsip: "situs.tar.gz" -> "situs". */
+export const archiveStem = (name: string): string =>
+  name.replace(TAR_RE, '').replace(/\.zip$/i, '') || 'hasil-ekstrak';
+
+/** Gambar yang boleh ditampilkan langsung (inline); selain ini selalu diunduh. SVG/HTML sengaja tidak ada. */
+export const INLINE_IMAGE: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+};
+export const inlineImageType = (name: string): string | null => {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? (INLINE_IMAGE[name.slice(dot + 1).toLowerCase()] ?? null) : null;
+};
