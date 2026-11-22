@@ -1,24 +1,11 @@
-import { KeyRound, ShieldCheck, SquareTerminal, TerminalSquare } from 'lucide-react';
+import { SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-const POINTS = [
-  {
-    icon: TerminalSquare,
-    title: 'Terminal, file, dan database',
-    text: 'Kelola VM Anda dari satu tempat, langsung di browser.',
-  },
-  {
-    icon: ShieldCheck,
-    title: 'Aman secara bawaan',
-    text: 'Verifikasi 2 langkah wajib dan akses terisolasi per VM.',
-  },
-  {
-    icon: KeyRound,
-    title: 'Tanpa berbagi kunci',
-    text: 'Kredensial SSH tidak pernah meninggalkan server panel.',
-  },
-];
-
+/**
+ * Kerangka halaman masuk (login, 2FA, setup 2FA): latar navy gelap dengan cahaya lembut yang bergerak pelan dan
+ * kisi halus, satu kartu putih berbingkai gradien di tengah. Tanpa teks promosi; fokus pada form.
+ * Gerak hanya transform dan dimatikan otomatis oleh aturan prefers-reduced-motion global.
+ */
 export function AuthShell({
   title,
   subtitle,
@@ -29,66 +16,36 @@ export function AuthShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[1.05fr_1fr]">
-      <aside className="relative hidden overflow-hidden bg-gradient-to-br from-navy via-navy to-navy-dark p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-32 -right-32 h-96 w-96 rounded-full bg-navy-light/70 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-40 -left-24 h-96 w-96 rounded-full bg-navy-light/60 blur-3xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(white_1px,transparent_1px),linear-gradient(90deg,white_1px,transparent_1px)] [background-size:44px_44px]"
-        />
-        <div className="relative flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-yellow text-navy shadow-lg"
-          >
-            <SquareTerminal className="h-5 w-5" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight">Panel VM</span>
-        </div>
-        <div className="relative max-w-lg">
-          <h2 className="text-4xl leading-tight font-semibold tracking-tight">
-            Akses VM Anda dengan aman dan nyaman.
-          </h2>
-          <ul className="mt-10 space-y-6">
-            {POINTS.map((p) => (
-              <li key={p.title} className="flex gap-4">
-                <span
-                  aria-hidden="true"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 text-yellow ring-1 ring-white/15"
-                >
-                  <p.icon className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="font-semibold">{p.title}</p>
-                  <p className="text-sm text-slate-300">{p.text}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </aside>
+    <div className="relative isolate flex min-h-[100dvh] items-center justify-center overflow-hidden bg-navy-dark px-4 py-10">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
+        <div className="auth-blob-a absolute -top-[20%] -left-[15%] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(closest-side,rgb(22_51_118/0.95),transparent)]" />
+        <div className="auth-blob-b absolute -right-[20%] -bottom-[30%] h-[60vmax] w-[60vmax] rounded-full bg-[radial-gradient(closest-side,rgb(245_183_0/0.16),transparent)]" />
+        <div className="absolute inset-0 [background-image:linear-gradient(rgb(255_255_255/0.06)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.06)_1px,transparent_1px)] [background-size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_72%)]" />
+      </div>
 
-      <main className="flex min-h-screen flex-col items-center justify-center bg-canvas p-5 sm:p-8 lg:min-h-0">
-        <div className="mb-8 flex items-center gap-3 lg:hidden">
-          <span
-            aria-hidden="true"
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-navy text-yellow shadow-md"
-          >
-            <SquareTerminal className="h-5 w-5" />
-          </span>
-          <span className="text-lg font-semibold tracking-tight text-navy">Panel VM</span>
-        </div>
-        <div className="w-full max-w-md animate-pop-in rounded-2xl border border-slate-200/80 bg-white p-7 shadow-(--shadow-lift) sm:p-8">
-          <h1 className="text-2xl font-semibold text-navy">{title}</h1>
-          {subtitle && <p className="mt-1.5 text-sm text-slate-600">{subtitle}</p>}
-          <div className="mt-6">{children}</div>
+      <main className="w-full max-w-[25rem] animate-pop-in">
+        <div className="rounded-3xl bg-gradient-to-b from-white/35 via-white/10 to-white/5 p-px shadow-[0_30px_80px_-20px_rgb(0_0_0/0.6)]">
+          <div className="rounded-[calc(1.5rem-1px)] bg-white p-7 sm:p-9">
+            <div className="flex items-center gap-2.5">
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-navy text-yellow shadow-sm"
+              >
+                <SquareTerminal className="h-[1.15rem] w-[1.15rem]" />
+              </span>
+              <span className="text-[0.95rem] font-semibold tracking-tight text-navy">
+                Panel VM
+              </span>
+            </div>
+
+            <h1 className="mt-7 text-[1.75rem] leading-tight font-semibold tracking-tight text-navy">
+              {title}
+            </h1>
+            {subtitle && (
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{subtitle}</p>
+            )}
+            <div className="mt-7">{children}</div>
+          </div>
         </div>
       </main>
     </div>

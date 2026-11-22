@@ -69,6 +69,32 @@
   }
 }
 
+/* Latar halaman masuk: dua cahaya yang melayang pelan (hanya transform). */
+@keyframes auth-drift-a {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(7%, 9%, 0) scale(1.1);
+  }
+}
+@keyframes auth-drift-b {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-9%, -7%, 0) scale(1.14);
+  }
+}
+.auth-blob-a {
+  animation: auth-drift-a 24s ease-in-out infinite;
+}
+.auth-blob-b {
+  animation: auth-drift-b 30s ease-in-out infinite;
+}
+
 /* Kartu standar: dipakai komponen Card dan markup halaman. */
 @utility card {
   @apply rounded-(--radius-card) border border-slate-200/80 bg-white shadow-(--shadow-card);
