@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
   Bell,
+  BarChart3,
   CalendarClock,
   CheckCheck,
   Construction,
@@ -59,6 +60,7 @@ const PAGE_TITLES: Record<string, string> = {
   software: 'Aplikasi',
   sites: 'Situs Web',
   previews: 'Preview Web',
+  webstats: 'Statistik Web',
   tasks: 'Jadwal & Worker',
   apps: 'App Node/Python',
   monitoring: 'Monitoring',
@@ -245,6 +247,7 @@ export function AppLayout() {
             ['software', 'Aplikasi', Package],
             ['sites', 'Situs Web', Globe],
             ['previews', 'Preview Web', Eye],
+            ['webstats', 'Statistik Web', BarChart3],
             ['tasks', 'Jadwal & Worker', CalendarClock],
             ['apps', 'App Node/Python', Rocket],
             ['monitoring', 'Monitoring', Activity],
@@ -255,10 +258,12 @@ export function AppLayout() {
             ([page]) =>
               vm.data.modules[
                 (
-                  { databases: 'database', tasks: 'sites', apps: 'sites' } as Record<
-                    string,
-                    keyof Vm['modules']
-                  >
+                  {
+                    databases: 'database',
+                    tasks: 'sites',
+                    apps: 'sites',
+                    webstats: 'sites',
+                  } as Record<string, keyof Vm['modules']>
                 )[page] ?? (page as keyof Vm['modules'])
               ],
           )
