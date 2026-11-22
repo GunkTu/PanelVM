@@ -20,6 +20,8 @@ export async function startFakeSsh(
     execLog?: { command: string; stdin: string }[];
     /** Kode keluar per perintah (bawaan 0). */
     execExit?: (command: string) => number;
+    /** Keluaran stdout per perintah (bawaan kosong); `stdin` = skrip yang dikirim lewat stdin. */
+    execOut?: (command: string, stdin: string) => string;
   } = {},
 ): Promise<FakeSsh> {
   const hostKey = opts.hostKey ?? generateKeyPair('fake-host').privateKey;
@@ -47,7 +49,7 @@ export async function startFakeSsh(
         const session = accept();
         session.on('exec', (acc, _rej, info) => {
           const stream = acc();
-          if (!opts.execLog && !opts.execExit) {
+          if (!opts.execLog && !opts.execExit && !opts.execOut) {
             stream.exit(0);
             stream.end();
             return;
@@ -56,6 +58,8 @@ export async function startFakeSsh(
           stream.on('data', (d: Buffer) => (stdin += d.toString('utf8')));
           stream.on('end', () => {
             opts.execLog?.push({ command: info.command, stdin });
+            const out = opts.execOut?.(info.command, stdin);
+            if (out) stream.write(out);
             stream.exit(opts.execExit?.(info.command) ?? 0);
             stream.end();
           });

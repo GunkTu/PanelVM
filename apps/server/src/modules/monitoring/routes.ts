@@ -8,6 +8,7 @@ import { rateLimit } from '../../ratelimit.js';
 import { execRemote } from '../../ssh/exec.js';
 import { privOpts, withVm } from '../vms/service.js';
 import { MONITOR_SCRIPT, parseMonitoring } from './collect.js';
+import { RANGES, type RangeKey } from './metrics.js';
 
 export function monitoringRoutes(app: FastifyInstance, ctx: Ctx): void {
   app.get(
@@ -31,6 +32,26 @@ export function monitoringRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       }
       return { ...parseMonitoring(r.stdout), collectedAt: Date.now() };
+    },
+  );
+
+  /** Riwayat metrik (disimpan sampler, bawaan 5 hari) untuk grafik, dirata-ratakan per bucket sesuai rentang. */
+  app.get(
+    '/api/vms/:vmId/monitoring/history',
+    { config: rateLimit(60), onRequest: requireActive },
+    async (req) => {
+      const { vmId } = z.object({ vmId: z.string().uuid() }).parse(req.params);
+      const vm = assertVmAccess(ctx.db, actor(req), vmId, 'monitoring');
+      const { range } = z
+        .object({ range: z.enum(Object.keys(RANGES) as [RangeKey, ...RangeKey[]]).default('1h') })
+        .parse(req.query);
+      return {
+        range,
+        bucketSec: RANGES[range].bucketMs / 1000,
+        intervalSec: ctx.sampler.intervalSec,
+        retentionDays: ctx.sampler.retention,
+        points: ctx.sampler.history(vm.id, range),
+      };
     },
   );
 }

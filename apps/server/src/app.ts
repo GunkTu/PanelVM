@@ -25,6 +25,7 @@ import { maintenanceHook, maintenanceRoutes } from './modules/maintenance/servic
 import { powerRoutes } from './modules/proxmox/power.js';
 import { proxmoxRoutes } from './modules/proxmox/routes.js';
 import { PreviewManager } from './modules/previews/service.js';
+import { MetricsSampler } from './modules/monitoring/sampler.js';
 import { VmWatcher } from './modules/vms/watcher.js';
 import { SshPool } from './ssh/pool.js';
 import { cacheControlFor, isSpaRoute } from './spa.js';
@@ -72,12 +73,19 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     jobs: undefined as unknown as JobService,
     previews: undefined as unknown as PreviewManager,
     watcher: undefined as unknown as VmWatcher,
+    sampler: undefined as unknown as MetricsSampler,
   };
   ctx.jobs = new JobService(ctx);
   ctx.previews = new PreviewManager(ctx);
   ctx.previews.start();
   ctx.watcher = new VmWatcher(ctx, env.VM_CHECK_INTERVAL_SEC * 1000);
   ctx.watcher.start();
+  ctx.sampler = new MetricsSampler(
+    ctx,
+    env.METRICS_INTERVAL_SEC * 1000,
+    env.METRICS_RETENTION_DAYS,
+  );
+  ctx.sampler.start();
 
   const app = Fastify({
     // IP klien hanya dipercaya dari header proxy bila TRUST_PROXY aktif (di belakang NPM).
@@ -213,6 +221,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     clearInterval(purge);
     clearInterval(retentionTimer);
     ctx.watcher.stop();
+    ctx.sampler.stop();
     ctx.previews.stop();
     ctx.pool.closeAll();
     ctx.terminals.closeAll('Server dimatikan');
