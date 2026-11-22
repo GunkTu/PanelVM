@@ -68,6 +68,12 @@ const schema = z.object({
     .int()
     .refine((n) => n === 0 || (n >= 15 && n <= 3600), 'harus 0 (mati) atau 15-3600')
     .default(60),
+  /** Interval pembacaan access log untuk statistik web (detik). 0 = nonaktif. */
+  SITE_STATS_INTERVAL_SEC: z.coerce
+    .number()
+    .int()
+    .refine((n) => n === 0 || (n >= 60 && n <= 3600), 'harus 0 (mati) atau 60-3600')
+    .default(300),
   /** Lama metrik monitoring disimpan (hari); data lebih lama dihapus otomatis. */
   METRICS_RETENTION_DAYS: z.coerce.number().int().min(1).max(30).default(5),
   /** Interval pemeriksaan status VM (detik). 0 = nonaktif. */

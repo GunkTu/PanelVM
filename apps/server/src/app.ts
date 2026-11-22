@@ -26,6 +26,8 @@ import { powerRoutes } from './modules/proxmox/power.js';
 import { proxmoxRoutes } from './modules/proxmox/routes.js';
 import { PreviewManager } from './modules/previews/service.js';
 import { MetricsSampler } from './modules/monitoring/sampler.js';
+import { SiteStatsCollector } from './modules/sitestats/collector.js';
+import { siteStatsRoutes } from './modules/sitestats/routes.js';
 import { VmWatcher } from './modules/vms/watcher.js';
 import { SshPool } from './ssh/pool.js';
 import { cacheControlFor, isSpaRoute } from './spa.js';
@@ -74,6 +76,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     previews: undefined as unknown as PreviewManager,
     watcher: undefined as unknown as VmWatcher,
     sampler: undefined as unknown as MetricsSampler,
+    statsCollector: undefined as unknown as SiteStatsCollector,
   };
   ctx.jobs = new JobService(ctx);
   ctx.previews = new PreviewManager(ctx);
@@ -86,6 +89,12 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     env.METRICS_RETENTION_DAYS,
   );
   ctx.sampler.start();
+  ctx.statsCollector = new SiteStatsCollector(
+    ctx,
+    env.SITE_STATS_INTERVAL_SEC * 1000,
+    env.METRICS_RETENTION_DAYS,
+  );
+  ctx.statsCollector.start();
 
   const app = Fastify({
     // IP klien hanya dipercaya dari header proxy bila TRUST_PROXY aktif (di belakang NPM).
@@ -191,6 +200,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   proxmoxRoutes(app, ctx);
   powerRoutes(app, ctx);
   maintenanceRoutes(app, ctx);
+  siteStatsRoutes(app, ctx);
 
   // Produksi: sajikan SPA dari origin yang sama dengan API (tanpa CORS).
   const webDist = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -222,6 +232,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     clearInterval(retentionTimer);
     ctx.watcher.stop();
     ctx.sampler.stop();
+    ctx.statsCollector.stop();
     ctx.previews.stop();
     ctx.pool.closeAll();
     ctx.terminals.closeAll('Server dimatikan');

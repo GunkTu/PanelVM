@@ -5,6 +5,7 @@ import type { SecretBox } from './crypto/secrets.js';
 import type { Db } from './db/index.js';
 import type { FastifyBaseLogger } from 'fastify';
 import type { MetricsSampler } from './modules/monitoring/sampler.js';
+import type { SiteStatsCollector } from './modules/sitestats/collector.js';
 import type { VmWatcher } from './modules/vms/watcher.js';
 import type { JobService } from './modules/jobs/service.js';
 import type { PreviewManager } from './modules/previews/service.js';
@@ -24,6 +25,7 @@ export interface Ctx {
   previews: PreviewManager;
   watcher: VmWatcher;
   sampler: MetricsSampler;
+  statsCollector: SiteStatsCollector;
   /** Diisi setelah Fastify dibuat. */
   log?: FastifyBaseLogger;
 }

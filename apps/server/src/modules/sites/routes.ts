@@ -367,6 +367,34 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
     return toPublic(loadSite(vm, id));
   });
 
+  /** Tulis ulang konfigurasi web server situs dari templat terbaru (mis. agar IP pengunjung asli tercatat di log). */
+  app.post(
+    '/api/vms/:vmId/sites/:siteId/rewrite-config',
+    { config: rateLimit(10), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const { siteId } = siteParams.parse(req.params);
+      const site = loadSite(vm, siteId);
+      await withVm(ctx, vm, (lease) =>
+        applyWebServer(
+          vm,
+          lease,
+          site.web_server,
+          {
+            domain: site.domain,
+            kind: site.kind,
+            phpVersion: site.php_version,
+            docRoot: site.doc_root,
+            isDefault: site.is_default === 1,
+          },
+          confOf(site),
+        ),
+      );
+      rec(req, vm, userId, 'rewrite_config', site.domain);
+      return { ok: true };
+    },
+  );
+
   app.post('/api/vms/:vmId/sites/:siteId/php', { onRequest: requireActive }, async (req) => {
     const { vm, userId } = access(req);
     const { siteId } = siteParams.parse(req.params);
