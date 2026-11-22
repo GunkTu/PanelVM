@@ -1,10 +1,37 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Clock, Cpu, Gauge as Gauge2, MemoryStick } from 'lucide-react';
-import { Badge, PageHeader, ProgressBar, SectionTitle, Skeleton, Table } from '../../components';
+import { useQuery } from '@tanstack/react-query';
+import {
+  Activity,
+  Clock,
+  Cpu,
+  Gauge as LoadIcon,
+  HardDrive,
+  MemoryStick,
+  Network,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Badge,
+  Gauge,
+  PageHeader,
+  ProgressBar,
+  SectionTitle,
+  Skeleton,
+  Table,
+  Tabs,
+  TimeChart,
+  type ChartPoint,
+} from '../../components';
 import { api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { useVmId } from '../layout/useVmId';
 
+interface Proc {
+  pid: number;
+  user: string;
+  cpu: number;
+  mem: number;
+  command: string;
+}
 interface Monitoring {
   host: string;
   kernel: string;
@@ -27,91 +54,46 @@ interface Monitoring {
     usedBytes: number;
     percent: number;
   }[];
-  top: { pid: number; user: string; cpu: number; mem: number; command: string }[];
+  top: Proc[];
+  topMem: Proc[];
+  net: {
+    rxBps: number;
+    txBps: number;
+    ifaces: { name: string; rxBps: number; txBps: number; rxTotal: number; txTotal: number }[];
+  };
+  diskIo: { readBps: number; writeBps: number; iops: number };
+  ports: { local: string; process: string }[];
   collectedAt: number;
 }
-type Sample = Monitoring & { history: number[] };
+interface History {
+  range: string;
+  bucketSec: number;
+  intervalSec: number;
+  retentionDays: number;
+  points: ChartPoint[];
+}
 
-const HISTORY = 40;
-const REFRESH_MS = 5000;
+type Range = 'live' | '1h' | '6h' | '24h' | '5d';
+const RANGE_ITEMS: { key: Range; label: string }[] = [
+  { key: 'live', label: 'Realtime' },
+  { key: '1h', label: '1 jam' },
+  { key: '6h', label: '6 jam' },
+  { key: '24h', label: '24 jam' },
+  { key: '5d', label: '5 hari' },
+];
+const LIVE_REFRESH_MS = 5000;
+const IDLE_REFRESH_MS = 30_000;
+const LIVE_POINTS = 60;
+
+const pct = (v: number) => `${Math.round(v)}%`;
+const rate = (v: number) => `${formatBytes(v)}/s`;
+const load = (v: number) => v.toFixed(2);
 
 function uptimeText(s: number): string {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
   return [d ? `${d} hari` : '', h ? `${h} jam` : '', `${m} menit`].filter(Boolean).join(' ');
-}
-
-/** Gauge melingkar: warna mengikuti beban (hijau, kuning >= 75%, merah >= 90%); angka selalu tertulis di tengah. */
-function Gauge({ percent, label }: { percent: number; label: string }) {
-  const p = Math.min(100, Math.max(0, percent));
-  const r = 34;
-  const c = 2 * Math.PI * r;
-  const color = p >= 90 ? '#b91c1c' : p >= 75 ? '#f5b700' : '#15803d';
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuenow={Math.round(p)}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      className="relative h-24 w-24 shrink-0"
-    >
-      <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="40" cy="40" r={r} fill="none" stroke="#e2e8f0" strokeWidth="8" />
-        <circle
-          cx="40"
-          cy="40"
-          r={r}
-          fill="none"
-          stroke={color}
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c - (p / 100) * c}
-          className="transition-all duration-700"
-        />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-navy">
-        {Math.round(p)}%
-      </span>
-    </div>
-  );
-}
-
-function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return <p className="mt-3 text-xs text-slate-400">Mengumpulkan data...</p>;
-  const w = 200;
-  const h = 40;
-  const pts = values.map(
-    (v, i) => `${(i / (values.length - 1)) * w},${h - (Math.min(100, v) / 100) * (h - 4) - 2}`,
-  );
-  const last = pts[pts.length - 1]!.split(',')[0];
-  return (
-    <svg
-      viewBox={`0 0 ${w} ${h}`}
-      preserveAspectRatio="none"
-      className="mt-3 h-10 w-full"
-      role="img"
-      aria-label="Riwayat penggunaan CPU"
-    >
-      <defs>
-        <linearGradient id="spark" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#0B1F4B" stopOpacity="0.25" />
-          <stop offset="100%" stopColor="#0B1F4B" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={`0,${h} ${pts.join(' ')} ${last},${h}`} fill="url(#spark)" />
-      <polyline
-        points={pts.join(' ')}
-        fill="none"
-        stroke="#0B1F4B"
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
 }
 
 function StatCard({
@@ -139,30 +121,86 @@ function StatCard({
   );
 }
 
+function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="card p-4">
+      <h3 className="mb-2 text-sm font-semibold text-navy">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+const procColumns = [
+  { header: 'PID', render: (t: Proc) => t.pid },
+  { header: 'User', render: (t: Proc) => t.user },
+  { header: 'CPU %', render: (t: Proc) => t.cpu },
+  { header: 'Mem %', render: (t: Proc) => t.mem },
+  {
+    header: 'Perintah',
+    render: (t: Proc) => <span className="font-mono text-xs">{t.command}</span>,
+  },
+];
+
 export function MonitoringPage() {
   const vmId = useVmId();
-  const qc = useQueryClient();
-  const key = ['monitoring', vmId];
-  const { data, isLoading, error, isFetching } = useQuery({
-    queryKey: key,
-    refetchInterval: REFRESH_MS,
+  const [range, setRange] = useState<Range>('live');
+  const live = range === 'live';
+
+  const now = useQuery({
+    queryKey: ['monitoring', vmId],
+    refetchInterval: live ? LIVE_REFRESH_MS : IDLE_REFRESH_MS,
     retry: 1,
-    queryFn: async (): Promise<Sample> => {
-      const m = await api<Monitoring>(`/api/vms/${vmId}/monitoring`);
-      const prev = qc.getQueryData<Sample>(key)?.history ?? [];
-      return {
-        ...m,
-        history: m.cpuPercent === null ? prev : [...prev, m.cpuPercent].slice(-HISTORY),
-      };
-    },
+    queryFn: () => api<Monitoring>(`/api/vms/${vmId}/monitoring`),
   });
+  const hist = useQuery({
+    queryKey: ['mon-history', vmId, range],
+    enabled: !live,
+    refetchInterval: 60_000,
+    queryFn: () => api<History>(`/api/vms/${vmId}/monitoring/history?range=${range}`),
+  });
+
+  // Titik realtime: dikumpulkan di browser dari tiap pembacaan (maks. 60 titik terakhir, tidak disimpan).
+  const [livePoints, setLivePoints] = useState<ChartPoint[]>([]);
+  const lastTs = useRef(0);
+  const data = now.data;
+  useEffect(() => {
+    if (!data || data.collectedAt === lastTs.current) return;
+    lastTs.current = data.collectedAt;
+    const memPct = data.mem.totalBytes > 0 ? (data.mem.usedBytes / data.mem.totalBytes) * 100 : 0;
+    const swapPct =
+      data.mem.swapTotalBytes > 0 ? (data.mem.swapUsedBytes / data.mem.swapTotalBytes) * 100 : 0;
+    const p: ChartPoint = {
+      ts: data.collectedAt,
+      cpu: data.cpuPercent,
+      mem: memPct,
+      swap: swapPct,
+      load1: data.load[0],
+      load5: data.load[1],
+      load15: data.load[2],
+      netRx: data.net.rxBps,
+      netTx: data.net.txBps,
+      diskRead: data.diskIo.readBps,
+      diskWrite: data.diskIo.writeBps,
+    };
+    setLivePoints((prev) => [...prev, p].slice(-LIVE_POINTS));
+  }, [data]);
+
+  const points: ChartPoint[] = useMemo(
+    () => (live ? livePoints : (hist.data?.points ?? [])),
+    [live, livePoints, hist.data],
+  );
+  const chartsLoading = live ? livePoints.length < 2 && now.isLoading : hist.isLoading;
+  const emptyText = live
+    ? 'Mengumpulkan data realtime...'
+    : 'Belum ada data. Pengumpul metrik mengambil data tiap menit; grafik terisi setelah beberapa menit.';
 
   const memPct =
     data && data.mem.totalBytes > 0 ? (data.mem.usedBytes / data.mem.totalBytes) * 100 : 0;
-  const swapPct =
-    data && data.mem.swapTotalBytes > 0
-      ? (data.mem.swapUsedBytes / data.mem.swapTotalBytes) * 100
-      : 0;
+  const rootDisk = data?.disks.find((d) => d.mount === '/') ?? data?.disks[0];
+  const ports = useMemo(() => {
+    const seen = new Set<string>();
+    return (data?.ports ?? []).filter((p) => (seen.has(p.local) ? false : seen.add(p.local)));
+  }, [data]);
 
   return (
     <div>
@@ -172,31 +210,35 @@ export function MonitoringPage() {
         description={
           data
             ? `${data.host} · ${data.os} · kernel ${data.kernel}`
-            : 'Pemakaian CPU, memori, dan disk VM secara langsung.'
+            : 'Pemakaian CPU, memori, disk, dan jaringan VM.'
         }
         actions={
-          <span
-            className="inline-flex items-center gap-2 text-xs text-slate-500"
-            aria-live="polite"
-          >
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${isFetching ? 'animate-pulse bg-yellow' : 'bg-green-500'}`}
-            />
-            {isFetching ? 'Memperbarui...' : `Diperbarui otomatis tiap ${REFRESH_MS / 1000} detik`}
-          </span>
+          <Tabs<Range>
+            label="Rentang waktu"
+            items={RANGE_ITEMS}
+            value={range}
+            onChange={setRange}
+          />
         }
       />
 
-      {error && !data && (
+      <p className="-mt-3 mb-4 text-xs text-slate-500" aria-live="polite">
+        {live
+          ? `Realtime: diperbarui tiap ${LIVE_REFRESH_MS / 1000} detik selama halaman terbuka.`
+          : hist.data
+            ? `Riwayat dirata-ratakan per ${hist.data.bucketSec >= 60 ? `${hist.data.bucketSec / 60} menit` : `${hist.data.bucketSec} detik`}. Data diambil tiap ${hist.data.intervalSec} detik dan disimpan ${hist.data.retentionDays} hari.`
+            : 'Memuat riwayat...'}
+      </p>
+
+      {now.error && !data && (
         <p
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
         >
-          {error.message}
+          {now.error.message}
         </p>
       )}
-      {isLoading && (
+      {now.isLoading && (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-44 rounded-(--radius-card)" />
@@ -217,11 +259,10 @@ export function MonitoringPage() {
                 <div className="min-w-0 text-xs text-slate-500">
                   <p>Beban 1 menit</p>
                   <p className="text-lg font-semibold text-navy">{data.load[0].toFixed(2)}</p>
+                  <p className="mt-1">{data.diskIo.iops} IOPS</p>
                 </div>
               </div>
-              <Sparkline values={data.history} />
             </StatCard>
-
             <StatCard title="Memori" icon={<MemoryStick className="h-4 w-4" />}>
               <div className="flex items-center gap-4">
                 <Gauge percent={memPct} label="Penggunaan memori" />
@@ -233,40 +274,123 @@ export function MonitoringPage() {
                   {data.mem.swapTotalBytes > 0 && (
                     <p className="mt-1">
                       Swap {formatBytes(data.mem.swapUsedBytes)} /{' '}
-                      {formatBytes(data.mem.swapTotalBytes)} ({Math.round(swapPct)}%)
+                      {formatBytes(data.mem.swapTotalBytes)}
                     </p>
                   )}
                 </div>
               </div>
             </StatCard>
-
-            <StatCard title="Beban rata-rata" icon={<Gauge2 className="h-4 w-4" />}>
-              <p className="text-3xl font-semibold text-navy">{data.load[0].toFixed(2)}</p>
-              <p className="mt-1 text-xs text-slate-500">
-                1 / 5 / 15 menit: {data.load.map((l) => l.toFixed(2)).join(' / ')}
+            <StatCard
+              title={`Disk ${rootDisk?.mount ?? ''}`}
+              icon={<HardDrive className="h-4 w-4" />}
+            >
+              {rootDisk ? (
+                <div className="flex items-center gap-4">
+                  <Gauge percent={rootDisk.percent} label={`Disk ${rootDisk.mount}`} />
+                  <div className="min-w-0 text-xs text-slate-500">
+                    <p className="text-sm font-semibold text-navy">
+                      {formatBytes(rootDisk.usedBytes)}
+                    </p>
+                    <p>dari {formatBytes(rootDisk.totalBytes)}</p>
+                    <p className="mt-1">
+                      Baca {rate(data.diskIo.readBps)} · tulis {rate(data.diskIo.writeBps)}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">Tidak ada data disk.</p>
+              )}
+            </StatCard>
+            <StatCard title="Jaringan & uptime" icon={<Network className="h-4 w-4" />}>
+              <p className="text-sm text-slate-600">
+                ↓ <span className="font-semibold text-navy">{rate(data.net.rxBps)}</span> · ↑{' '}
+                <span className="font-semibold text-navy">{rate(data.net.txBps)}</span>
               </p>
-              <ProgressBar
-                className="mt-3"
-                percent={(data.load[0] / data.cpus) * 100}
-                label="Beban terhadap jumlah inti"
-              />
+              <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
+                <Clock aria-hidden="true" className="h-3.5 w-3.5" />
+                Menyala {uptimeText(data.uptimeSeconds)}
+              </p>
               {data.load[0] > data.cpus && (
                 <p className="mt-2">
                   <Badge tone="warning" dot>
-                    Melebihi jumlah inti CPU
+                    Beban melebihi jumlah inti CPU
                   </Badge>
                 </p>
               )}
             </StatCard>
+          </div>
 
-            <StatCard title="Uptime" icon={<Clock className="h-4 w-4" />}>
-              <p className="text-2xl font-semibold text-navy">{uptimeText(data.uptimeSeconds)}</p>
-              <p className="mt-1 text-xs text-slate-500">sejak VM terakhir menyala</p>
-            </StatCard>
+          <div className="mt-6 grid gap-4 lg:grid-cols-2">
+            {chartsLoading ? (
+              [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-60 rounded-(--radius-card)" />)
+            ) : (
+              <>
+                <ChartCard title="CPU (%)">
+                  <TimeChart
+                    label="Grafik penggunaan CPU"
+                    points={points}
+                    yMax={100}
+                    format={pct}
+                    emptyText={emptyText}
+                    series={[{ key: 'cpu', label: 'CPU', color: '#0B1F4B', area: true }]}
+                  />
+                </ChartCard>
+                <ChartCard title="Memori dan swap (%)">
+                  <TimeChart
+                    label="Grafik penggunaan memori"
+                    points={points}
+                    yMax={100}
+                    format={pct}
+                    emptyText={emptyText}
+                    series={[
+                      { key: 'mem', label: 'Memori', color: '#0284c7', area: true },
+                      { key: 'swap', label: 'Swap', color: '#7c3aed' },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Beban rata-rata">
+                  <TimeChart
+                    label="Grafik beban rata-rata"
+                    points={points}
+                    format={load}
+                    emptyText={emptyText}
+                    series={[
+                      { key: 'load1', label: '1 menit', color: '#0284c7' },
+                      { key: 'load5', label: '5 menit', color: '#15803d' },
+                      { key: 'load15', label: '15 menit', color: '#7c3aed' },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Lalu lintas jaringan">
+                  <TimeChart
+                    label="Grafik lalu lintas jaringan"
+                    points={points}
+                    format={rate}
+                    emptyText={emptyText}
+                    series={[
+                      { key: 'netRx', label: 'Masuk (download)', color: '#15803d', area: true },
+                      { key: 'netTx', label: 'Keluar (upload)', color: '#f5b700' },
+                    ]}
+                  />
+                </ChartCard>
+                <ChartCard title="Disk I/O">
+                  <TimeChart
+                    label="Grafik disk I/O"
+                    points={points}
+                    format={rate}
+                    emptyText={emptyText}
+                    series={[
+                      { key: 'diskRead', label: 'Baca', color: '#db2777' },
+                      { key: 'diskWrite', label: 'Tulis', color: '#0d9488' },
+                    ]}
+                  />
+                </ChartCard>
+              </>
+            )}
           </div>
 
           <div className="mt-8">
-            <SectionTitle>Disk</SectionTitle>
+            <SectionTitle>Disk dan partisi</SectionTitle>
             <Table
               rows={data.disks}
               rowKey={(d) => d.mount}
@@ -275,6 +399,10 @@ export function MonitoringPage() {
                 {
                   header: 'Mount',
                   render: (d) => <span className="font-mono text-xs">{d.mount}</span>,
+                },
+                {
+                  header: 'Perangkat',
+                  render: (d) => <span className="font-mono text-xs">{d.filesystem}</span>,
                 },
                 {
                   header: 'Penggunaan',
@@ -293,24 +421,67 @@ export function MonitoringPage() {
             />
           </div>
 
-          <div className="mt-8">
-            <SectionTitle>Proses teratas (CPU)</SectionTitle>
-            <Table
-              rows={data.top}
-              rowKey={(t) => String(t.pid)}
-              emptyMessage="Data proses tidak tersedia."
-              columns={[
-                { header: 'PID', render: (t) => t.pid },
-                { header: 'User', render: (t) => t.user },
-                { header: 'CPU %', render: (t) => t.cpu },
-                { header: 'Mem %', render: (t) => t.mem },
-                {
-                  header: 'Perintah',
-                  render: (t) => <span className="font-mono text-xs">{t.command}</span>,
-                },
-              ]}
-            />
+          <div className="mt-8 grid gap-6 xl:grid-cols-2">
+            <div>
+              <SectionTitle>Proses teratas (CPU)</SectionTitle>
+              <Table
+                rows={data.top}
+                rowKey={(t) => `c${t.pid}`}
+                emptyMessage="Data proses tidak tersedia."
+                columns={procColumns}
+              />
+            </div>
+            <div>
+              <SectionTitle>Proses teratas (memori)</SectionTitle>
+              <Table
+                rows={data.topMem}
+                rowKey={(t) => `m${t.pid}`}
+                emptyMessage="Data proses tidak tersedia."
+                columns={procColumns}
+              />
+            </div>
           </div>
+
+          <div className="mt-8 grid gap-6 xl:grid-cols-2">
+            <div>
+              <SectionTitle>Antarmuka jaringan</SectionTitle>
+              <Table
+                rows={data.net.ifaces}
+                rowKey={(i) => i.name}
+                emptyMessage="Tidak ada antarmuka jaringan."
+                columns={[
+                  {
+                    header: 'Nama',
+                    render: (i) => <span className="font-mono text-xs">{i.name}</span>,
+                  },
+                  { header: 'Masuk', render: (i) => rate(i.rxBps) },
+                  { header: 'Keluar', render: (i) => rate(i.txBps) },
+                  { header: 'Total masuk', render: (i) => formatBytes(i.rxTotal) },
+                  { header: 'Total keluar', render: (i) => formatBytes(i.txTotal) },
+                ]}
+              />
+            </div>
+            <div>
+              <SectionTitle>Port yang mendengarkan</SectionTitle>
+              <Table
+                rows={ports}
+                rowKey={(p) => p.local}
+                emptyMessage="Tidak ada data port (perintah ss belum tersedia di VM)."
+                columns={[
+                  {
+                    header: 'Alamat',
+                    render: (p) => <span className="font-mono text-xs">{p.local}</span>,
+                  },
+                  { header: 'Proses', render: (p) => p.process || '-' },
+                ]}
+              />
+            </div>
+          </div>
+          <p className="mt-6 flex items-center gap-1.5 text-xs text-slate-500">
+            <LoadIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            Data grafik riwayat dikumpulkan di server panel dan dihapus otomatis setelah masa simpan
+            berakhir.
+          </p>
         </>
       )}
     </div>
