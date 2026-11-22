@@ -20,6 +20,7 @@ import { PreviewsPage } from './features/previews/PreviewsPage';
 import { ServicesPage } from './features/services/ServicesPage';
 import { SitesPage } from './features/sites/SitesPage';
 import { SoftwarePage } from './features/software/SoftwarePage';
+import { OverviewPage } from './features/overview/OverviewPage';
 import { WebStatsPage } from './features/webstats/WebStatsPage';
 import { AppsPage } from './features/tasks/AppsPage';
 import { TasksPage } from './features/tasks/TasksPage';
@@ -46,6 +47,7 @@ export function App() {
         >
           <Route index element={<Navigate to="/vms" replace />} />
           <Route path="/vms" element={<VmListPage />} />
+          <Route path="/vms/:vmId" element={<OverviewPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route
             path="/vms/:vmId/terminal"

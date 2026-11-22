@@ -79,11 +79,10 @@ export function VmListPage() {
           [0, 1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-(--radius-card)" />)}
         {data?.items.map((vm) => {
           const enabled = MODULES.filter((m) => vm.modules[m.key]);
-          const first = enabled[0];
           return (
             <Link
               key={vm.id}
-              to={`/vms/${vm.id}/${first?.path ?? 'terminal'}`}
+              to={`/vms/${vm.id}`}
               className="group block rounded-(--radius-card) focus-visible:outline-offset-4"
             >
               <Card interactive className="h-full">

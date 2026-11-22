@@ -12,6 +12,7 @@ import {
   Eye,
   FolderOpen,
   Globe,
+  LayoutDashboard,
   LayoutGrid,
   LogOut,
   Menu,
@@ -269,6 +270,9 @@ export function AppLayout() {
           )
           .map(([page, label, icon]) => ({ to: `/vms/${vmId}/${page}`, label, icon }))
       : [];
+  const overviewItem: NavItem[] = vmId
+    ? [{ to: `/vms/${vmId}`, label: 'Ringkasan', icon: LayoutDashboard, end: true }]
+    : [];
 
   const adminItems: NavItem[] =
     user.role === 'admin'
@@ -284,7 +288,9 @@ export function AppLayout() {
 
   const pageTitle = pageMatch
     ? PAGE_TITLES[pageMatch.params.page ?? '']
-    : (ADMIN_TITLES[location.pathname] ?? 'VM Saya');
+    : vmId && /^\/vms\/[^/]+\/?$/.test(location.pathname)
+      ? 'Ringkasan'
+      : (ADMIN_TITLES[location.pathname] ?? 'VM Saya');
 
   return (
     <div className="min-h-screen lg:flex">
@@ -345,7 +351,7 @@ export function AppLayout() {
             items={[{ to: '/vms', label: 'VM Saya', icon: LayoutGrid, end: true }]}
             onNavigate={closeMenu}
           />
-          <NavGroup title="VM ini" items={vmModules} onNavigate={closeMenu} />
+          <NavGroup title="VM ini" items={[...overviewItem, ...vmModules]} onNavigate={closeMenu} />
           <NavGroup title="Admin" items={adminItems} onNavigate={closeMenu} />
           <NavGroup
             title="Akun"
