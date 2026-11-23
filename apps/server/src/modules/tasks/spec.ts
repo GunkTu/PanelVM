@@ -17,6 +17,53 @@ export const MAX_COMMAND = 300;
 export const PORT_MIN = 3001;
 export const PORT_MAX = 3999;
 
+/** File variabel lingkungan relatif terhadap folder proyek: tanpa "..", tanpa awalan titik pada segmen pertama selain ".env". */
+export const ENV_FILE_RE = /^(?:\.env(?:\.[A-Za-z0-9_-]{1,30})?|[A-Za-z0-9][A-Za-z0-9._/-]{0,98})$/;
+export const envFileOk = (f: string): boolean =>
+  ENV_FILE_RE.test(f) && !f.split('/').some((seg) => seg === '..' || seg === '');
+
+export const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+export const MAX_ENV_VARS = 50;
+/** Baris baru dan NUL tidak boleh ada di nilai. */
+const hasUnsafeChar = (v: string): boolean =>
+  [...v].some((c) => c === '\n' || c === '\r' || c === '\0');
+
+/**
+ * Isi berkas environment untuk systemd (EnvironmentFile): KEY="nilai". Nilai boleh berisi karakter apa pun KECUALI
+ * baris baru dan NUL (mencegah menyisipkan variabel/baris lain); tanda kutip dan backslash di-escape. Nilai ini
+ * sering rahasia, jadi hanya dikirim lewat stdin dan tidak dicatat.
+ */
+export function envFileContent(vars: { key: string; value: string }[]): string {
+  if (vars.length > MAX_ENV_VARS) throw new Error('Terlalu banyak variabel');
+  const seen = new Set<string>();
+  const lines = vars.map(({ key, value }) => {
+    if (!ENV_KEY_RE.test(key)) throw new Error(`Nama variabel tidak valid: ${key.slice(0, 40)}`);
+    if (seen.has(key)) throw new Error(`Variabel ganda: ${key}`);
+    seen.add(key);
+    if (value.length > 500 || hasUnsafeChar(value))
+      throw new Error(`Nilai ${key} tidak valid (maks. 500 karakter, tanpa baris baru)`);
+    const escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return `${key}="${escaped}"`;
+  });
+  return lines.length ? `${lines.join('\n')}\n` : '';
+}
+
+/** Perintah setup tersimpan di kolom install_cmd: larik JSON, atau (data lama) satu perintah biasa. */
+export function parseSetup(raw: string | null): string[] {
+  if (!raw) return [];
+  if (raw.startsWith('[')) {
+    try {
+      const v = JSON.parse(raw) as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  return [raw];
+}
+export const serializeSetup = (cmds: string[]): string | null =>
+  cmds.length ? JSON.stringify(cmds) : null;
+
 export const unitName = (kind: 'worker' | 'app', name: string): string =>
   `panelvm-${kind}-${name}.service`;
 export const unitPath = (kind: 'worker' | 'app', name: string): string =>
@@ -90,8 +137,12 @@ export interface UnitInput {
   /** Perintah mentah (boleh memuat {PORT}). */
   command: string;
   port: number | null;
-  /** App memakai EnvironmentFile <folder>/.env (opsional) dan PORT. */
+  /** App memakai EnvironmentFile (opsional) dan PORT. */
   withEnvFile: boolean;
+  /** Berkas environment relatif terhadap folder proyek; bawaan ".env". */
+  envFile?: string | null;
+  /** NODE_ENV=production hanya untuk proyek Node. */
+  nodeEnv?: boolean;
 }
 
 /** Unit systemd. ExecStart lewat /usr/bin/env supaya `node`/`python3` dicari di PATH tanpa shell. */
@@ -103,11 +154,13 @@ export function systemdUnit(u: UnitInput): string {
   if (u.port !== null && !(Number.isInteger(u.port) && u.port >= PORT_MIN && u.port <= PORT_MAX))
     throw new Error('Port tidak valid');
   const exec = expandCommand(u.command, u.port);
+  const envFile = u.envFile ?? '.env';
+  if (!envFileOk(envFile)) throw new Error('Berkas environment tidak valid');
   const env = [
     `Environment=HOME=${u.workdir}/.home`,
-    ...(u.kind === 'app' ? ['Environment=NODE_ENV=production'] : []),
+    ...(u.kind === 'app' && u.nodeEnv !== false ? ['Environment=NODE_ENV=production'] : []),
     ...(u.port !== null ? [`Environment=PORT=${u.port}`] : []),
-    ...(u.withEnvFile ? [`EnvironmentFile=-${u.workdir}/.env`] : []),
+    ...(u.withEnvFile ? [`EnvironmentFile=-${u.workdir}/${envFile}`] : []),
   ].join('\n');
   return `# Dikelola PanelVM. Jangan diedit manual; ubah lewat panel.
 [Unit]
