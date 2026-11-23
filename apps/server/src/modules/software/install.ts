@@ -174,7 +174,7 @@ export function buildPlan(
         argv: [
           'sh',
           '-c',
-          'curl -fsSL --proto "=https" --tlsv1.2 -o "$1" "$2" || { echo "Repositori Tailscale untuk versi OS ini tidak ditemukan (cek tailscale.com/download)."; exit 1; }',
+          'curl -fsSL --proto "=https" --tlsv1.2 --max-time 60 -o "$1" "$2" || { rc=$?; echo "Gagal mengunduh dari repositori Tailscale (kode curl $rc). Kode 22 = repositori untuk versi OS ini tidak ditemukan; kode 6, 7, atau 28 = jaringan atau DNS VM bermasalah (coba: ping pkgs.tailscale.com)."; exit 1; }',
           'sh',
           out,
           url,
@@ -183,6 +183,14 @@ export function buildPlan(
       });
       return {
         steps: [
+          {
+            title: 'Periksa curl terpasang',
+            argv: [
+              'sh',
+              '-c',
+              'command -v curl >/dev/null || { echo "curl belum terpasang di VM. Pasang Alat dasar lewat menu Aplikasi dulu, lalu ulangi."; exit 1; }',
+            ],
+          },
           { title: 'Siapkan folder keyring', argv: ['mkdir', '-p', '--', '/usr/share/keyrings'] },
           fetch('Unduh kunci repositori Tailscale', `${base}.noarmor.gpg`, keyring),
           fetch('Unduh daftar sumber paket Tailscale', `${base}.tailscale-keyring.list`, list),
