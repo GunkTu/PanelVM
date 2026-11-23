@@ -1,7 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Globe, Plus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  ChevronDown,
+  Database,
+  FileText,
+  Folder,
+  Globe,
+  Plus,
+  SquareTerminal,
+  Star,
+  Trash2,
+  Wrench,
+} from 'lucide-react';
 import {
   Badge,
   Button,
@@ -21,6 +32,7 @@ import { uploadRaw } from '../../lib/upload';
 import { useVmId } from '../layout/useVmId';
 import { LaravelGuide } from './LaravelGuide';
 import { SiteDatabaseDialog } from './SiteDatabaseDialog';
+import { ContextMenu, type MenuItem } from '../files/ContextMenu';
 
 interface Site {
   id: string;
@@ -81,6 +93,7 @@ type Dialog = {
 
 export function SitesPage() {
   const vmId = useVmId();
+  const nav = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
   const base = `/api/vms/${vmId}`;
@@ -282,6 +295,86 @@ export function SitesPage() {
   const site = dialog?.site;
   const laravel = site?.kind === 'laravel';
 
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const siteMenu = (s: Site): MenuItem[] => [
+    {
+      key: 'docroot',
+      label: 'Folder dokumen...',
+      icon: <Folder className="h-4 w-4" />,
+      onSelect: () => {
+        setDocChoice(null);
+        setDialog({ kind: 'docroot', site: s });
+      },
+    },
+    {
+      key: 'db',
+      label: 'Siapkan database...',
+      icon: <Database className="h-4 w-4" />,
+      onSelect: () => setDialog({ kind: 'database', site: s }),
+    },
+    ...(s.envPath
+      ? [
+          {
+            key: 'env',
+            label: 'Edit .env',
+            icon: <FileText className="h-4 w-4" />,
+            onSelect: () => {
+              nav(
+                `/vms/${vmId}/files?path=${encodeURIComponent(s.rootPath)}&edit=${encodeURIComponent(s.envPath!)}`,
+              );
+            },
+          },
+        ]
+      : []),
+    ...(s.kind === 'laravel'
+      ? [
+          {
+            key: 'artisan',
+            label: 'Artisan...',
+            icon: <SquareTerminal className="h-4 w-4" />,
+            onSelect: () => {
+              setArtisanOut(null);
+              setDialog({ kind: 'artisan', site: s });
+            },
+          },
+        ]
+      : []),
+    ...(s.kind !== 'static'
+      ? [
+          {
+            key: 'php',
+            label: 'Versi PHP...',
+            icon: <Wrench className="h-4 w-4" />,
+            onSelect: () => {
+              setNewPhp(s.phpVersion ?? '');
+              setDialog({ kind: 'php', site: s });
+            },
+          },
+        ]
+      : []),
+    ...(s.webServer === 'nginx'
+      ? [
+          {
+            key: 'default',
+            label: s.isDefault ? 'Lepas situs utama' : 'Jadikan situs utama',
+            icon: <Star className="h-4 w-4" />,
+            onSelect: () => setDialog({ kind: 'default', site: s }),
+          },
+        ]
+      : []),
+    {
+      key: 'delete',
+      label: 'Hapus situs...',
+      icon: <Trash2 className="h-4 w-4" />,
+      danger: true,
+      separator: true,
+      onSelect: () => {
+        setDelFiles(false);
+        setDialog({ kind: 'delete', site: s });
+      },
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -363,131 +456,93 @@ export function SitesPage() {
         </div>
       )}
 
-      <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        {sites.isLoading && [0, 1].map((i) => <Skeleton key={i} className="h-36" />)}
+      {sites.data?.items.some((s) => s.webServer === 'nginx' && !s.isDefault) && (
+        <p className="mt-4 text-xs text-slate-500">
+          Nginx memilih situs menurut nama domain. Dibuka lewat IP VM atau domain lain, yang tampil
+          halaman bawaan "Welcome to nginx", kecuali satu situs dijadikan situs utama (menu Kelola,
+          Jadikan situs utama).
+        </p>
+      )}
+
+      <div className="mt-3 card divide-y divide-slate-100 overflow-hidden">
+        {sites.isLoading && [0, 1].map((i) => <Skeleton key={i} className="m-4 h-14" />)}
         {sites.error && (
           <p
             role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-900 lg:col-span-2"
+            className="m-4 rounded-xl border border-red-200 bg-red-50 p-4 text-red-900"
           >
             {sites.error.message}
           </p>
         )}
         {sites.data?.items.map((s) => (
-          <div key={s.id} className="card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-navy">{s.domain}</span>
-              <span className="flex gap-1">
+          <div
+            key={s.id}
+            className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4 transition-colors hover:bg-slate-50/60"
+          >
+            <span
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-navy"
+            >
+              <Globe className="h-5 w-5" />
+            </span>
+            <div className="min-w-0 flex-1 basis-64">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="truncate font-semibold text-navy">{s.domain}</span>
                 <Badge tone="info">{kindLabel[s.kind]}</Badge>
                 {s.phpVersion && <Badge tone="neutral">PHP {s.phpVersion}</Badge>}
                 <Badge tone="neutral">{serverLabel[s.webServer]}</Badge>
                 {s.isDefault && <Badge tone="success">Situs utama</Badge>}
-              </span>
-            </div>
-            <p className="mt-1 break-all font-mono text-xs text-slate-500">{s.rootPath}</p>
-            <p className="mt-1 text-xs text-slate-500">
-              Folder dokumen: <code>{s.docRootRel === '.' ? '(folder utama)' : s.docRootRel}</code>
-              {s.docRootAuto ? ' · bawaan' : ' · dipilih'}
-            </p>
-            {s.webServer === 'nginx' && !s.isDefault && (
-              <p className="mt-1 text-xs text-slate-500">
-                Nginx memilih situs menurut nama domain. Dibuka lewat IP VM atau domain lain, yang
-                tampil halaman bawaan "Welcome to nginx", kecuali situs ini dijadikan situs utama.
+              </div>
+              <p
+                className="mt-0.5 truncate font-mono text-xs text-slate-500"
+                title={`${s.rootPath} (folder dokumen: ${s.docRootRel === '.' ? 'folder utama' : s.docRootRel})`}
+              >
+                {s.rootPath}
+                <span className="text-slate-400">
+                  {' '}
+                  · dokumen: {s.docRootRel === '.' ? '(utama)' : s.docRootRel}
+                  {s.docRootAuto ? '' : ' (dipilih)'}
+                </span>
               </p>
-            )}
-            <div className="mt-3 flex flex-wrap gap-2">
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
               <Button size="sm" onClick={() => setDialog({ kind: 'deploy', site: s })}>
                 Deploy kode
               </Button>
               <ButtonLink
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 to={`/vms/${vmId}/files?path=${encodeURIComponent(s.rootPath)}`}
               >
                 File
               </ButtonLink>
               <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setDocChoice(null);
-                  setDialog({ kind: 'docroot', site: s });
-                }}
-              >
-                Folder dokumen
-              </Button>
-              {s.webServer === 'nginx' && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDialog({ kind: 'default', site: s })}
-                >
-                  {s.isDefault ? 'Lepas situs utama' : 'Jadikan situs utama'}
-                </Button>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setDialog({ kind: 'database', site: s })}
-              >
-                Siapkan database
-              </Button>
-              {s.envPath && (
-                <ButtonLink
-                  variant="secondary"
-                  size="sm"
-                  to={`/vms/${vmId}/files?path=${encodeURIComponent(s.rootPath)}&edit=${encodeURIComponent(s.envPath)}`}
-                >
-                  Edit .env
-                </ButtonLink>
-              )}
-              {s.kind === 'laravel' && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setArtisanOut(null);
-                    setDialog({ kind: 'artisan', site: s });
-                  }}
-                >
-                  Artisan
-                </Button>
-              )}
-              {s.kind !== 'static' && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setNewPhp(s.phpVersion ?? '');
-                    setDialog({ kind: 'php', site: s });
-                  }}
-                >
-                  Versi PHP
-                </Button>
-              )}
-              <Button
                 variant="ghost"
                 size="sm"
-                className="!text-error"
-                onClick={() => {
-                  setDelFiles(false);
-                  setDialog({ kind: 'delete', site: s });
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenu({ x: Math.max(8, r.right - 224), y: r.bottom + 4, items: siteMenu(s) });
                 }}
               >
-                Hapus
+                Kelola <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
               </Button>
             </div>
           </div>
         ))}
         {sites.data && sites.data.items.length === 0 && (
           <EmptyState
-            className="lg:col-span-2"
+            className="m-4"
             icon={<Globe className="h-6 w-6" />}
             title="Belum ada situs"
             description='Klik "Tambah situs", isi domain, lalu deploy kode Laravel atau PHP Anda.'
           />
         )}
       </div>
+
+      {menu && (
+        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      )}
 
       <Modal
         open={creating}
