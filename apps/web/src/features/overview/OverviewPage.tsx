@@ -138,7 +138,7 @@ function GaugeCard({
 const TILES: { key: keyof Vm['modules']; to: string; label: string; icon: LucideIcon }[] = [
   { key: 'terminal', to: 'terminal', label: 'Terminal', icon: SquareTerminal },
   { key: 'files', to: 'files', label: 'File Manager', icon: FolderOpen },
-  { key: 'sites', to: 'sites', label: 'Situs Web', icon: Globe },
+  { key: 'sites', to: 'websites', label: 'Website', icon: Globe },
   { key: 'database', to: 'databases', label: 'Database', icon: Database },
   { key: 'software', to: 'software', label: 'Aplikasi', icon: Package },
   { key: 'monitoring', to: 'monitoring', label: 'Monitoring', icon: Activity },
@@ -360,7 +360,7 @@ export function OverviewPage() {
           <Panel
             title="Situs web"
             icon={<Globe className="h-4 w-4 text-navy" />}
-            to={`/vms/${vmId}/sites`}
+            to={`/vms/${vmId}/websites`}
           >
             {sites.isLoading ? (
               <Skeleton className="h-16" />
@@ -390,7 +390,7 @@ export function OverviewPage() {
           <Panel
             title="Aplikasi dan proses"
             icon={<Rocket className="h-4 w-4 text-navy" />}
-            to={`/vms/${vmId}/apps`}
+            to={`/vms/${vmId}/websites?tab=node`}
           >
             {tasks.isLoading ? (
               <Skeleton className="h-16" />

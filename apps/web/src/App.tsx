@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AccountPage } from './features/account/AccountPage';
 import { AdminAnnouncementsPage } from './features/admin/AdminAnnouncementsPage';
 import { AdminAuditPage } from './features/admin/AdminAuditPage';
@@ -19,12 +19,11 @@ import { FilesPage } from './features/files/FilesPage';
 import { MonitoringPage } from './features/monitoring/MonitoringPage';
 import { PreviewsPage } from './features/previews/PreviewsPage';
 import { ServicesPage } from './features/services/ServicesPage';
-import { SitesPage } from './features/sites/SitesPage';
 import { SoftwarePage } from './features/software/SoftwarePage';
 import { RemotePage } from './features/remote/RemotePage';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { WebStatsPage } from './features/webstats/WebStatsPage';
-import { AppsPage } from './features/tasks/AppsPage';
+import { WebsitePage } from './features/websites/WebsitePage';
 import { TasksPage } from './features/tasks/TasksPage';
 import { VmListPage } from './features/vms/VmListPage';
 
@@ -32,6 +31,12 @@ import { VmListPage } from './features/vms/VmListPage';
 const TerminalPage = lazy(() =>
   import('./features/terminal/TerminalPage').then((m) => ({ default: m.TerminalPage })),
 );
+
+/** Alamat lama (/sites, /apps) diarahkan ke halaman Website dengan tab yang sesuai. */
+function ToWebsites({ tab }: { tab: 'php' | 'node' | 'python' }) {
+  const { vmId } = useParams();
+  return <Navigate to={`/vms/${vmId}/websites?tab=${tab}`} replace />;
+}
 
 export function App() {
   return (
@@ -62,12 +67,13 @@ export function App() {
           <Route path="/vms/:vmId/files" element={<FilesPage />} />
           <Route path="/vms/:vmId/databases" element={<DatabasesPage />} />
           <Route path="/vms/:vmId/software" element={<SoftwarePage />} />
-          <Route path="/vms/:vmId/sites" element={<SitesPage />} />
+          <Route path="/vms/:vmId/websites" element={<WebsitePage />} />
+          <Route path="/vms/:vmId/sites" element={<ToWebsites tab="php" />} />
           <Route path="/vms/:vmId/previews" element={<PreviewsPage />} />
           <Route path="/vms/:vmId/tasks" element={<TasksPage />} />
           <Route path="/vms/:vmId/remote" element={<RemotePage />} />
           <Route path="/vms/:vmId/webstats" element={<WebStatsPage />} />
-          <Route path="/vms/:vmId/apps" element={<AppsPage />} />
+          <Route path="/vms/:vmId/apps" element={<ToWebsites tab="node" />} />
           <Route path="/vms/:vmId/monitoring" element={<MonitoringPage />} />
           <Route path="/vms/:vmId/services" element={<ServicesPage />} />
           <Route

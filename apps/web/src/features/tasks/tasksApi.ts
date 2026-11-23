@@ -11,7 +11,8 @@ export interface Task {
   runtime: 'node' | 'python' | 'other' | null;
   workdir: string;
   command: string;
-  installCommand: string | null;
+  setup: string[];
+  envFile: string;
   schedule: string | null;
   port: number | null;
   gitUrl: string | null;

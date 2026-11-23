@@ -936,6 +936,7 @@ export function parseInspect(out: string) {
     node,
     python,
     hasNodeModules: dirs.has('node_modules'),
+    hasLockfile: locks.size > 0,
     kind: node
       ? 'node'
       : python.requirements || python.pyproject || python.entries.length

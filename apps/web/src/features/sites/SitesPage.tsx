@@ -91,7 +91,7 @@ type Dialog = {
   site: Site;
 } | null;
 
-export function SitesPage() {
+export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const vmId = useVmId();
   const nav = useNavigate();
   const toast = useToast();
@@ -377,11 +377,13 @@ export function SitesPage() {
 
   return (
     <div>
-      <PageHeader
-        icon={<Globe className="h-5 w-5" />}
-        title="Situs Web"
-        description="Web server di VM (Nginx atau Apache, salah satu) melayani tiap domain di port 80. Arahkan domain ke VM (host: IP VM, port 80), atau lihat dulu hasilnya lewat menu Preview Web."
-        actions={
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-2xl text-sm text-slate-600">
+            Situs PHP (Laravel atau PHP biasa) dan situs statis. Web server di VM (Nginx atau
+            Apache) melayani tiap domain di port 80; arahkan domain ke VM, atau lihat dulu hasilnya
+            lewat menu Preview Web.
+          </p>
           <Button
             icon={<Plus className="h-4 w-4" />}
             onClick={() => setCreating(true)}
@@ -389,8 +391,23 @@ export function SitesPage() {
           >
             Tambah situs
           </Button>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeader
+          icon={<Globe className="h-5 w-5" />}
+          title="Situs Web"
+          description="Web server di VM (Nginx atau Apache, salah satu) melayani tiap domain di port 80. Arahkan domain ke VM (host: IP VM, port 80), atau lihat dulu hasilnya lewat menu Preview Web."
+          actions={
+            <Button
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setCreating(true)}
+              disabled={options.data ? !options.data.webServer : false}
+            >
+              Tambah situs
+            </Button>
+          }
+        />
+      )}
 
       <LaravelGuide vmId={vmId} />
 
