@@ -35,6 +35,14 @@ describe('buildPlan', () => {
     expect(() => buildPlan({ item: 'nginx' }, parseOsRelease('ID=alpine'), ctx)).toThrow(AppError);
   });
 
+  it('apt update menerima perubahan metadata repositori pihak ketiga (tidak gagal karena label berubah)', () => {
+    const update = buildPlan({ item: 'nginx' }, ubuntu, ctx).steps.find(
+      (st) => st.argv[1] === 'update',
+    )!;
+    expect(update.argv).toContain('--allow-releaseinfo-change');
+    expect(update.argv.slice(0, 2)).toEqual(['apt-get', 'update']);
+  });
+
   it('cron, Node.js, Python, Fail2ban: paket tetap dari katalog, layanan diaktifkan bila ada', () => {
     const install = (item: 'cron' | 'nodejs' | 'python' | 'fail2ban') =>
       buildPlan({ item }, ubuntu, ctx).steps.find((s) => s.argv[1] === 'install')!.argv;

@@ -57,8 +57,20 @@ const apt = (title: string, args: string[]): Step => ({
   env: APT_ENV,
   timeoutMs: APT_TIMEOUT,
 });
+/**
+ * `--allow-releaseinfo-change` menerima perubahan metadata repositori (Label, Version, dll.) tanpa pertanyaan
+ * interaktif. Tanpa ini, repositori pihak ketiga yang mengganti labelnya (mis. PPA PHP Ondrej yang kini berlabel
+ * "deprecated") membuat `apt-get update` gagal (kode 100) dan menggagalkan SEMUA pemasangan dari panel. Tanda tangan
+ * repositori tetap diverifikasi; hanya pemberitahuan perubahan metadata yang dilewati.
+ */
 export const aptUpdate = (): Step =>
-  apt('Perbarui daftar paket', ['update', '-q', '-o', 'Dpkg::Progress-Fancy=0']);
+  apt('Perbarui daftar paket', [
+    'update',
+    '-q',
+    '--allow-releaseinfo-change',
+    '-o',
+    'Dpkg::Progress-Fancy=0',
+  ]);
 export const aptInstall = (title: string, pkgs: string[]): Step =>
   apt(title, [
     'install',
