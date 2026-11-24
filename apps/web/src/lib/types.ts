@@ -44,7 +44,9 @@ export interface Vm {
 }
 
 export interface ClientUser extends User {
-  vm: { id: string; name: string } | null;
+  vms: { id: string; name: string; status: string }[];
+  vmCount: number;
+  vmOnline: number;
   siteCount: number;
 }
 

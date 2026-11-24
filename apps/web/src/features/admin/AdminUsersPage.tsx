@@ -148,7 +148,21 @@ export function AdminUsersPage() {
                   <Badge tone="warning">Belum</Badge>
                 ),
             },
-            { header: 'VM', render: (u) => u.vm?.name ?? '-' },
+            {
+              header: 'VM',
+              render: (u) =>
+                u.vmCount === 0 ? (
+                  '-'
+                ) : (
+                  <span title={u.vms.map((v) => `${v.name} (${v.status})`).join(', ')}>
+                    {u.vmCount} VM
+                    <span className="text-slate-500"> · {u.vmOnline} online</span>
+                    <span className="block max-w-56 truncate text-xs text-slate-500">
+                      {u.vms.map((v) => v.name).join(', ')}
+                    </span>
+                  </span>
+                ),
+            },
             {
               header: 'Situs web',
               render: (u) => (

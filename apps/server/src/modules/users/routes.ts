@@ -31,11 +31,11 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx): void {
       .all() as UserRow[];
     return {
       items: rows.map((u) => {
-        const vm = db
+        const vms = db
           .prepare(
-            'SELECT v.id, v.name FROM vm_access a JOIN vms v ON v.id = a.vm_id WHERE a.user_id = ?',
+            'SELECT v.id, v.name, v.status FROM vm_access a JOIN vms v ON v.id = a.vm_id WHERE a.user_id = ? ORDER BY v.name',
           )
-          .get(u.id) as { id: string; name: string } | undefined;
+          .all(u.id) as { id: string; name: string; status: string }[];
         const siteCount = (
           db
             .prepare(
@@ -43,7 +43,13 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx): void {
             )
             .get(u.id) as { c: number }
         ).c;
-        return { ...toPublicUser(u), vm: vm ?? null, siteCount };
+        return {
+          ...toPublicUser(u),
+          vms,
+          vmCount: vms.length,
+          vmOnline: vms.filter((v) => v.status === 'online').length,
+          siteCount,
+        };
       }),
     };
   });

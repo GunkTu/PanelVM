@@ -272,16 +272,6 @@ export function vmRoutes(app: FastifyInstance, ctx: Ctx): void {
       const u = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(userId) as
         { id: string; email: string; role: string } | undefined;
       if (!u || u.role !== 'client') throw notFound('Akun client');
-      const existing = db
-        .prepare('SELECT vm_id FROM vm_access WHERE user_id = ? AND vm_id != ?')
-        .get(userId, id);
-      if (existing) {
-        throw new AppError(
-          409,
-          'user_has_vm',
-          'Akun ini sudah terhubung ke VM lain. Setiap client hanya boleh punya satu VM; lepaskan dulu VM sebelumnya.',
-        );
-      }
       email = u.email;
     }
     db.transaction(() => {

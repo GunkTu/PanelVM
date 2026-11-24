@@ -107,11 +107,22 @@ describe('otorisasi VM (IDOR)', () => {
     expect(JSON.parse(asAdmin).publicKey).toMatch(/^ssh-ed25519/);
   });
 
-  it('satu VM hanya untuk satu client, satu client hanya satu VM', async () => {
+  it('satu VM hanya untuk satu client, tetapi satu client boleh punya beberapa VM', async () => {
+    // vmA milik A; menugaskannya ke B memindahkan kepemilikan (bukan menambah pemilik kedua).
     const r1 = await call(app, admin, 'PUT', `/api/vms/${vmA}/assignment`, {
       userId: userB.row.id,
     });
-    expect(r1.statusCode).toBe(409);
+    expect(r1.statusCode).toBe(200);
+    const owners = ctx.db.prepare('SELECT user_id FROM vm_access WHERE vm_id = ?').all(vmA);
+    expect(owners).toEqual([{ user_id: userB.row.id }]);
+
+    const list = await call(app, admin, 'GET', '/api/users');
+    const rowB = list.json().items.find((u: { id: string }) => u.id === userB.row.id);
+    expect(rowB.vmCount).toBe(2);
+    expect(rowB.vms.map((v: { id: string }) => v.id).sort()).toEqual([vmA, vmB].sort());
+
+    // Pulihkan agar test berikutnya tetap memakai penugasan awal.
+    await call(app, admin, 'PUT', `/api/vms/${vmA}/assignment`, { userId: userA.row.id });
   });
 
   it('notifikasi milik user lain tidak bisa disentuh', async () => {

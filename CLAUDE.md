@@ -151,7 +151,7 @@ Rancangan awal. Boleh disesuaikan lewat migrasi, tetapi beri tahu alasannya.
 - `recovery_codes`: id, user_id, code_hash, used_at
 - `sessions`: id, user_id, token_hash, ip, user_agent, created_at, last_seen_at, expires_at
 - `vms`: id, name, host, ssh_port, ssh_user, ssh_private_key_enc, host_key_fingerprint, status, modules_enabled (JSON: terminal, files, database, monitoring, services), created_at
-- `vm_access`: id, user_id, vm_id, role, **UNIQUE(vm_id)** (satu VM hanya untuk satu client saat ini; constraint ini sengaja dipisah di tabel agar mudah dilonggarkan nanti)
+- `vm_access`: id, user_id, vm_id, role, **UNIQUE(vm_id)** (satu VM hanya untuk satu client; satu client boleh punya beberapa VM, diatur admin lewat Kelola VM)
 - `db_instances`: id, vm_id, engine (`mysql` | `postgres`), is_default
 - `notifications`: id, user_id, type, title, message, read_at, created_at
 - `audit_logs`: id, ts, user_id, vm_id, ip, action, target, result, meta (JSON tanpa data sensitif)

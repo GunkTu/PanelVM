@@ -162,9 +162,15 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
     del.error,
   ].filter(Boolean);
 
-  const candidates = (users.data?.items ?? []).filter(
-    (u) => u.status === 'active' && (!u.vm || u.vm.id === vm.id),
-  );
+  // Satu client boleh punya beberapa VM; tampilkan jumlah VM aktifnya agar admin tahu bebannya.
+  const candidates = (users.data?.items ?? []).filter((u) => u.status === 'active');
+  const countLabel = (u: ClientUser) => {
+    const others = u.vms.filter((v) => v.id !== vm.id);
+    const online = others.filter((v) => v.status === 'online').length;
+    return others.length === 0
+      ? 'belum punya VM lain'
+      : `${others.length} VM lain, ${online} online`;
+  };
 
   return (
     <Modal
@@ -280,7 +286,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
             <option value="">(Tidak ada)</option>
             {candidates.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.email}
+                {u.email} ({countLabel(u)})
               </option>
             ))}
           </select>
