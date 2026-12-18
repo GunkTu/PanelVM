@@ -236,8 +236,9 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   retention();
   const retentionTimer = setInterval(retention, 24 * 60 * 60 * 1000);
   retentionTimer.unref();
-  // Notifikasi masa sewa (hampir habis / habis): cek tiap jam, tiap tahap hanya dikirim sekali.
-  const billingTimer = setInterval(() => sweepBilling(ctx), 60 * 60 * 1000);
+  // Sewa VM: putus terminal client di VM yang sewanya habis + notifikasi (tiap tahap sekali). Tiap menit agar
+  // terminal terputus segera setelah sewa habis.
+  const billingTimer = setInterval(() => sweepBilling(ctx), 60 * 1000);
   billingTimer.unref();
   const billingFirst = setTimeout(() => sweepBilling(ctx), 30_000);
   billingFirst.unref();

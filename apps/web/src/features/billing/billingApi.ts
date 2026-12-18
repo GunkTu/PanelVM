@@ -5,7 +5,11 @@ export type BillingStatus = 'active' | 'expiring' | 'expired';
 export interface Payment {
   id: string;
   paidAt: number;
+  label: string;
   months: number;
+  days: number;
+  /** Lama dalam teks, mis. "7 hari" atau "1 bulan". */
+  duration: string;
   amount: number;
   periodFrom: number;
   periodTo: number;
@@ -14,6 +18,7 @@ export interface Payment {
 
 export interface BillingView {
   configured: true;
+  planLabel: string;
   startedAt: number;
   monthlyPrice: number;
   paidUntil: number;
@@ -24,17 +29,21 @@ export interface BillingView {
   /** Batas akhir preview web; null = tidak terikat sewa. */
   previewUntil: number | null;
   note?: string;
-  payments?: Payment[];
 }
 
-export type BillingMe = BillingView | { configured: false };
+/** Sewa satu VM milik client (bila belum diatur admin: hanya `configured: false`). */
+export type MyVmBilling = { vmId: string; vmName: string } & (
+  (BillingView & { payments: Payment[] }) | { configured: false }
+);
 
 export interface AdminBillingRow {
-  userId: string;
-  email: string;
-  userStatus: 'active' | 'suspended';
-  // bila belum diatur, hanya `configured: false`
+  vmId: string;
+  vmName: string;
+  ownerId: string | null;
+  ownerEmail: string | null;
+  ownerStatus: 'active' | 'suspended' | null;
   configured: boolean;
+  planLabel?: string;
   startedAt?: number;
   monthlyPrice?: number;
   paidUntil?: number;
@@ -44,6 +53,15 @@ export interface AdminBillingRow {
   previewExtraMonths?: number;
   previewUntil?: number | null;
   note?: string;
+}
+
+export interface Profile {
+  id: number;
+  name: string;
+  months: number;
+  days: number;
+  duration: string;
+  price: number;
 }
 
 export const statusTone: Record<BillingStatus, BadgeTone> = {

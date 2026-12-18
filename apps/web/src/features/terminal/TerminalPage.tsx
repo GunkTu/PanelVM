@@ -1,7 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Plus, SquareTerminal, X } from 'lucide-react';
 import { Badge, Button, EmptyState, PageHeader, type BadgeTone } from '../../components';
+import { api } from '../../lib/api';
+import { formatDate } from '../../lib/format';
+import type { MyVmBilling } from '../billing/billingApi';
 import { TerminalView, type ConnState } from './TerminalView';
 
 const MAX_TABS = 5;
@@ -41,6 +45,30 @@ export function TerminalPage() {
       return rest;
     });
   };
+
+  // Sewa VM habis: client tidak bisa memakai terminal (server menolak dan memutus sesi). Dicek ulang tiap menit.
+  const rental = useQuery({
+    queryKey: ['billing-me'],
+    refetchInterval: 60_000,
+    queryFn: () => api<{ items: MyVmBilling[] }>('/api/billing/me'),
+  });
+  const mine = rental.data?.items.find((i) => i.vmId === vmId);
+  if (mine?.configured && mine.status === 'expired') {
+    return (
+      <div>
+        <PageHeader
+          icon={<SquareTerminal className="h-5 w-5" />}
+          title="Terminal"
+          description="Shell langsung ke VM."
+        />
+        <EmptyState
+          icon={<SquareTerminal className="h-6 w-6" />}
+          title={`Sewa VM ${mine.vmName} sudah berakhir`}
+          description={`Masa sewa berakhir pada ${formatDate(mine.paidUntil)}, jadi terminal VM ini dikunci. Hubungi admin untuk memperpanjang; terminal bisa dipakai lagi setelah sewa diperpanjang.`}
+        />
+      </div>
+    );
+  }
 
   const current = tabs.find((t) => t.key === active);
 

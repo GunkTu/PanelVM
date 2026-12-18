@@ -949,17 +949,31 @@ describe('masa berlaku diatur admin', () => {
 });
 
 describe('preview mengikuti masa sewa', () => {
-  const setBilling = (userId: string, body: Record<string, unknown>) =>
-    call(app, admin, 'PUT', `/api/admin/billing/${userId}`, body);
+  /** Pastikan VM punya sewa (paket 1 bulan bila belum), lalu atur kebijakan preview-nya. */
+  const setBilling = async (
+    vmId: string,
+    opts: { previewMode?: 'follow' | 'permanent'; previewExtraMonths?: number } = {},
+  ) => {
+    const d = await call(app, admin, 'GET', `/api/admin/billing/vms/${vmId}`);
+    if (!d.json().configured)
+      await call(app, admin, 'POST', `/api/admin/billing/vms/${vmId}/periods`, { months: 1 });
+    return call(app, admin, 'PUT', `/api/admin/billing/vms/${vmId}`, {
+      startedAt: '2026-01-01',
+      monthlyPrice: 1000,
+      previewMode: opts.previewMode ?? 'follow',
+      previewExtraMonths: opts.previewExtraMonths ?? 0,
+      note: '',
+    });
+  };
 
   it('batas preview dipotong ke akhir sewa; habis: tidak bisa buat/perpanjang dan sapuan menghentikannya', async () => {
     const day = 86_400_000;
     // sewa A tinggal ~2 hari: preview 24 jam masih muat, 168 jam dipotong ke akhir sewa
-    await setBilling(userA.row.id, { startedAt: '2026-01-01', monthlyPrice: 1000, months: 1 });
+    await setBilling(vmA);
     const until = Date.now() + 2 * day;
     ctx.db
-      .prepare('UPDATE billing_accounts SET paid_until = ? WHERE user_id = ?')
-      .run(until, userA.row.id);
+      .prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?')
+      .run(until, vmA);
 
     const r = await createPreview(a, vmA, { port: appPort, ttlHours: 168 });
     expect(r.statusCode).toBe(201);
@@ -970,8 +984,8 @@ describe('preview mengikuti masa sewa', () => {
 
     // sewa habis: sapuan menghentikan preview dan memberi notifikasi
     ctx.db
-      .prepare('UPDATE billing_accounts SET paid_until = ? WHERE user_id = ?')
-      .run(Date.now() - 1000, userA.row.id);
+      .prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?')
+      .run(Date.now() - 1000, vmA);
     ctx.previews.sweep();
     expect(ctx.db.prepare('SELECT 1 x FROM previews WHERE id = ?').get(pv.id)).toBeUndefined();
     const note = ctx.db
@@ -988,34 +1002,25 @@ describe('preview mengikuti masa sewa', () => {
 
   it('bulan tambahan dari admin memperpanjang batas; mode permanen membebaskan preview dari sewa', async () => {
     const day = 86_400_000;
-    await setBilling(userA.row.id, {
-      startedAt: '2026-01-01',
-      monthlyPrice: 1000,
-      previewMode: 'follow',
-      previewExtraMonths: 2,
-    });
+    await setBilling(vmA, { previewMode: 'follow', previewExtraMonths: 2 });
     // sewa habis kemarin, tetapi ada 2 bulan tambahan: preview masih boleh dibuat
     ctx.db
-      .prepare('UPDATE billing_accounts SET paid_until = ? WHERE user_id = ?')
-      .run(Date.now() - day, userA.row.id);
+      .prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?')
+      .run(Date.now() - day, vmA);
     const r = await createPreview(a, vmA, { port: appPort });
     expect(r.statusCode).toBe(201);
     const pv = r.json() as PreviewDto;
     ctx.previews.sweep();
     expect(ctx.db.prepare('SELECT 1 x FROM previews WHERE id = ?').get(pv.id)).toBeTruthy();
 
-    await setBilling(userA.row.id, {
-      startedAt: '2026-01-01',
-      monthlyPrice: 1000,
-      previewMode: 'permanent',
-    });
+    await setBilling(vmA, { previewMode: 'permanent' });
     ctx.db
-      .prepare('UPDATE billing_accounts SET paid_until = ? WHERE user_id = ?')
-      .run(Date.now() - 400 * day, userA.row.id);
+      .prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?')
+      .run(Date.now() - 400 * day, vmA);
     ctx.previews.sweep();
     expect(ctx.db.prepare('SELECT 1 x FROM previews WHERE id = ?').get(pv.id)).toBeTruthy();
     await call(app, a, 'DELETE', `/api/vms/${vmA}/previews/${pv.id}`);
-    ctx.db.prepare('DELETE FROM billing_accounts WHERE user_id = ?').run(userA.row.id);
+    ctx.db.prepare('DELETE FROM vm_billing WHERE vm_id = ?').run(vmA);
   });
 
   it('client lain tanpa data sewa tidak terpengaruh', async () => {

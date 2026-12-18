@@ -5,10 +5,21 @@ import { actor, requireActive, requireAdmin } from '../../auth/plugin.js';
 import type { Ctx } from '../../context.js';
 import { AppError, notFound } from '../../errors.js';
 import { notify } from '../notifications/service.js';
-import { addMonths, daysLeft, getBilling, statusOf, type BillingRow } from './service.js';
+import {
+  addMonths,
+  addPeriod,
+  daysLeft,
+  durationText,
+  getBilling,
+  statusOf,
+  sweepBilling,
+  vmOwner,
+  type BillingRow,
+} from './service.js';
 
-const userParams = z.object({ userId: z.string().uuid() });
-const paymentParams = z.object({ userId: z.string().uuid(), paymentId: z.string().uuid() });
+const vmParams = z.object({ vmId: z.string().uuid() });
+const paymentParams = z.object({ vmId: z.string().uuid(), paymentId: z.string().uuid() });
+const profileParams = z.object({ id: z.coerce.number().int().positive() });
 
 const MAX_PRICE = 1_000_000_000;
 const dateStr = z
@@ -24,38 +35,55 @@ const dateStr = z
     return ts;
   });
 const price = z
-  .number({ error: 'Biaya per bulan harus berupa angka.' })
-  .int('Biaya per bulan harus bilangan bulat (rupiah).')
+  .number({ error: 'Biaya harus berupa angka.' })
+  .int('Biaya harus bilangan bulat (rupiah).')
   .min(0)
   .max(MAX_PRICE);
-const months = z
-  .number()
-  .int()
-  .min(1, 'Minimal 1 bulan.')
-  .max(60, 'Maksimal 60 bulan sekali bayar.');
+const monthsN = z.number().int().min(0).max(60, 'Maksimal 60 bulan.');
+const daysN = z.number().int().min(0).max(366, 'Maksimal 366 hari.');
 const note = z.string().trim().max(200, 'Catatan maksimal 200 karakter.').default('');
+const planName = z
+  .string()
+  .trim()
+  .min(1, 'Nama paket wajib diisi.')
+  .max(30, 'Nama paket maksimal 30 karakter.')
+  .regex(/^[\p{L}\p{N} ._+-]+$/u, 'Nama paket hanya boleh huruf, angka, spasi, dan . _ + -');
+
+const duration = (v: { months: number; days: number }) => v.months > 0 || v.days > 0;
+const durationMsg = { message: 'Isi lama paket: minimal 1 bulan atau 1 hari.', path: ['months'] };
 
 interface PaymentRow {
   id: string;
-  user_id: string;
+  vm_id: string;
   paid_at: number;
+  label: string;
   months: number;
+  days: number;
   amount: number;
   period_from: number;
   period_to: number;
   note: string;
   created_at: number;
 }
+interface ProfileRow {
+  id: number;
+  name: string;
+  months: number;
+  days: number;
+  price: number;
+}
 
 /**
- * Sewa sederhana: admin mengatur tanggal mulai dan biaya per bulan tiap client, lalu mencatat pembayaran
- * (tunai/transfer di luar panel). Client hanya bisa MELIHAT data miliknya sendiri.
+ * Sewa PER VM. Admin menerapkan paket (TRIAL, 1 BULAN, 2 BULAN, atau kustom) ke sebuah VM; masa sewa
+ * diperpanjang dari akhir masa sewa saat ini. Saat habis, client tidak bisa memakai terminal VM itu dan sesi
+ * terminalnya diputus. Client hanya bisa MELIHAT sewa VM miliknya sendiri.
  */
 export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db, audit } = ctx;
 
   const toView = (b: BillingRow, now = Date.now()) => ({
     configured: true as const,
+    planLabel: b.plan_label,
     startedAt: b.started_at,
     monthlyPrice: b.monthly_price,
     paidUntil: b.paid_until,
@@ -68,59 +96,173 @@ export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
       b.preview_mode === 'permanent' ? null : addMonths(b.paid_until, b.preview_extra_months),
   });
 
-  const payments = (userId: string): PaymentRow[] =>
+  const payments = (vmId: string): PaymentRow[] =>
     db
       .prepare(
-        'SELECT * FROM billing_payments WHERE user_id = ? ORDER BY paid_at DESC, created_at DESC',
+        'SELECT * FROM vm_billing_payments WHERE vm_id = ? ORDER BY paid_at DESC, created_at DESC',
       )
-      .all(userId) as PaymentRow[];
+      .all(vmId) as PaymentRow[];
   const toPayment = (p: PaymentRow) => ({
     id: p.id,
     paidAt: p.paid_at,
+    label: p.label,
     months: p.months,
+    days: p.days,
+    duration: durationText(p.months, p.days),
     amount: p.amount,
     periodFrom: p.period_from,
     periodTo: p.period_to,
     note: p.note,
   });
 
-  const loadClient = (userId: string): { id: string; email: string } => {
-    const u = db.prepare('SELECT id, email, role FROM users WHERE id = ?').get(userId) as
-      { id: string; email: string; role: string } | undefined;
-    if (!u || u.role !== 'client') throw notFound('Akun client');
-    return u;
+  const loadVm = (vmId: string): { id: string; name: string } => {
+    const v = db.prepare('SELECT id, name FROM vms WHERE id = ?').get(vmId) as
+      { id: string; name: string } | undefined;
+    if (!v) throw notFound('VM');
+    return v;
   };
 
-  // --- client: lihat milik sendiri ---
+  // --- client: lihat sewa VM miliknya sendiri ---
 
   app.get('/api/billing/me', { onRequest: requireActive }, async (req) => {
     const user = actor(req);
-    const b = user.role === 'client' ? getBilling(db, user.id) : undefined;
-    if (!b) return { configured: false as const };
-    return { ...toView(b), payments: payments(user.id).map(toPayment) };
+    if (user.role !== 'client') return { items: [] };
+    const vms = db
+      .prepare(
+        `SELECT v.id, v.name FROM vm_access va JOIN vms v ON v.id = va.vm_id
+         WHERE va.user_id = ? ORDER BY v.name`,
+      )
+      .all(user.id) as { id: string; name: string }[];
+    const now = Date.now();
+    return {
+      items: vms.map((v) => {
+        const b = getBilling(db, v.id);
+        return {
+          vmId: v.id,
+          vmName: v.name,
+          ...(b
+            ? { ...toView(b, now), payments: payments(v.id).map(toPayment) }
+            : { configured: false as const }),
+        };
+      }),
+    };
   });
 
-  // --- admin ---
+  // --- admin: profil paket ---
+
+  const profiles = (): ProfileRow[] =>
+    db
+      .prepare(
+        'SELECT id, name, months, days, price FROM billing_profiles ORDER BY months * 31 + days',
+      )
+      .all() as ProfileRow[];
+
+  app.get('/api/admin/billing/profiles', { onRequest: requireAdmin }, async () => ({
+    items: profiles().map((p) => ({ ...p, duration: durationText(p.months, p.days) })),
+  }));
+
+  const profileBody = z
+    .object({ name: planName, months: monthsN, days: daysN, price })
+    .refine(duration, durationMsg);
+
+  app.post('/api/admin/billing/profiles', { onRequest: requireAdmin }, async (req, reply) => {
+    const b = profileBody.parse(req.body);
+    if (db.prepare('SELECT 1 FROM billing_profiles WHERE name = ? COLLATE NOCASE').get(b.name))
+      throw new AppError(
+        409,
+        'profile_exists',
+        `Paket bernama "${b.name}" sudah ada. Pakai nama lain.`,
+      );
+    const r = db
+      .prepare(
+        'INSERT INTO billing_profiles (name, months, days, price, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(b.name, b.months, b.days, b.price, Date.now());
+    audit.record({
+      userId: actor(req).id,
+      ip: req.ip,
+      action: 'billing.profile_create',
+      target: b.name,
+      result: 'ok',
+      meta: { months: b.months, days: b.days, price: b.price },
+    });
+    reply.code(201);
+    return { id: Number(r.lastInsertRowid) };
+  });
+
+  app.put('/api/admin/billing/profiles/:id', { onRequest: requireAdmin }, async (req) => {
+    const { id } = profileParams.parse(req.params);
+    const b = profileBody.parse(req.body);
+    if (!db.prepare('SELECT 1 FROM billing_profiles WHERE id = ?').get(id)) throw notFound('Paket');
+    if (
+      db
+        .prepare('SELECT 1 FROM billing_profiles WHERE name = ? COLLATE NOCASE AND id <> ?')
+        .get(b.name, id)
+    )
+      throw new AppError(
+        409,
+        'profile_exists',
+        `Paket bernama "${b.name}" sudah ada. Pakai nama lain.`,
+      );
+    db.prepare(
+      'UPDATE billing_profiles SET name = ?, months = ?, days = ?, price = ? WHERE id = ?',
+    ).run(b.name, b.months, b.days, b.price, id);
+    audit.record({
+      userId: actor(req).id,
+      ip: req.ip,
+      action: 'billing.profile_update',
+      target: b.name,
+      result: 'ok',
+      meta: { months: b.months, days: b.days, price: b.price },
+    });
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/billing/profiles/:id', { onRequest: requireAdmin }, async (req) => {
+    const { id } = profileParams.parse(req.params);
+    const p = db.prepare('SELECT name FROM billing_profiles WHERE id = ?').get(id) as
+      { name: string } | undefined;
+    if (!p) throw notFound('Paket');
+    // Riwayat pembayaran menyimpan nama paket sendiri, jadi menghapus paket tidak mengubah riwayat.
+    db.prepare('DELETE FROM billing_profiles WHERE id = ?').run(id);
+    audit.record({
+      userId: actor(req).id,
+      ip: req.ip,
+      action: 'billing.profile_delete',
+      target: p.name,
+      result: 'ok',
+    });
+    return { ok: true };
+  });
+
+  // --- admin: sewa per VM ---
 
   app.get('/api/admin/billing', { onRequest: requireAdmin }, async () => {
     const rows = db
       .prepare(
-        `SELECT u.id AS user_id, u.email, u.status AS user_status, b.started_at, b.monthly_price, b.paid_until,
-                b.preview_mode, b.preview_extra_months, b.note
-         FROM users u LEFT JOIN billing_accounts b ON b.user_id = u.id
-         WHERE u.role = 'client' ORDER BY u.email`,
+        `SELECT v.id AS vm_id, v.name AS vm_name, u.id AS owner_id, u.email AS owner_email,
+                u.status AS owner_status, b.*
+         FROM vms v
+         LEFT JOIN vm_access va ON va.vm_id = v.id
+         LEFT JOIN users u ON u.id = va.user_id
+         LEFT JOIN vm_billing b ON b.vm_id = v.id
+         ORDER BY v.name`,
       )
       .all() as (Partial<BillingRow> & {
-      user_id: string;
-      email: string;
-      user_status: string;
+      vm_id: string;
+      vm_name: string;
+      owner_id: string | null;
+      owner_email: string | null;
+      owner_status: string | null;
     })[];
     const now = Date.now();
     return {
       items: rows.map((r) => ({
-        userId: r.user_id,
-        email: r.email,
-        userStatus: r.user_status,
+        vmId: r.vm_id,
+        vmName: r.vm_name,
+        ownerId: r.owner_id,
+        ownerEmail: r.owner_email,
+        ownerStatus: r.owner_status,
         ...(r.paid_until === undefined || r.paid_until === null
           ? { configured: false as const }
           : { ...toView(r as BillingRow, now), note: r.note ?? '' }),
@@ -128,88 +270,61 @@ export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
     };
   });
 
-  app.get('/api/admin/billing/:userId', { onRequest: requireAdmin }, async (req) => {
-    const { userId } = userParams.parse(req.params);
-    const u = loadClient(userId);
-    const b = getBilling(db, userId);
+  const detail = (vmId: string) => {
+    const v = loadVm(vmId);
+    const b = getBilling(db, vmId);
+    const owner = vmOwner(db, vmId);
     return {
-      userId,
-      email: u.email,
+      vmId,
+      vmName: v.name,
+      ownerEmail: owner?.email ?? null,
       ...(b ? { ...toView(b), note: b.note } : { configured: false as const }),
-      payments: payments(userId).map(toPayment),
+      payments: payments(vmId).map(toPayment),
     };
+  };
+
+  app.get('/api/admin/billing/vms/:vmId', { onRequest: requireAdmin }, async (req) => {
+    const { vmId } = vmParams.parse(req.params);
+    return detail(vmId);
   });
 
-  /** Atur (atau buat) data sewa. `months` hanya dipakai saat membuat: jumlah bulan yang sudah dibayar sejak tanggal mulai. */
-  app.put('/api/admin/billing/:userId', { onRequest: requireAdmin }, async (req) => {
-    const { userId } = userParams.parse(req.params);
+  /** Ubah pengaturan sewa VM (biaya per bulan, kebijakan preview, catatan, tanggal mulai). Sewa harus sudah ada. */
+  app.put('/api/admin/billing/vms/:vmId', { onRequest: requireAdmin }, async (req) => {
+    const { vmId } = vmParams.parse(req.params);
     const body = z
       .object({
         startedAt: dateStr,
         monthlyPrice: price,
-        months: z.number().int().min(0).max(60).default(0),
-        previewMode: z.enum(['follow', 'permanent']).default('follow'),
-        previewExtraMonths: z.number().int().min(0).max(120).default(0),
+        previewMode: z.enum(['follow', 'permanent']),
+        previewExtraMonths: z.number().int().min(0).max(120),
         note,
       })
       .parse(req.body);
-    const u = loadClient(userId);
-    const now = Date.now();
-    const cur = getBilling(db, userId);
-    db.transaction(() => {
-      if (!cur) {
-        const paidUntil = addMonths(body.startedAt, body.months);
-        db.prepare(
-          `INSERT INTO billing_accounts (user_id, started_at, monthly_price, paid_until, preview_mode,
-             preview_extra_months, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
-          userId,
-          body.startedAt,
-          body.monthlyPrice,
-          paidUntil,
-          body.previewMode,
-          body.previewExtraMonths,
-          body.note,
-          now,
-          now,
-        );
-        if (body.months > 0) {
-          db.prepare(
-            `INSERT INTO billing_payments (id, user_id, paid_at, months, amount, period_from, period_to, note, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).run(
-            randomUUID(),
-            userId,
-            body.startedAt,
-            body.months,
-            body.monthlyPrice * body.months,
-            body.startedAt,
-            paidUntil,
-            'Pembayaran awal',
-            actor(req).id,
-            now,
-          );
-        }
-      } else {
-        db.prepare(
-          `UPDATE billing_accounts SET started_at = ?, monthly_price = ?, preview_mode = ?,
-             preview_extra_months = ?, note = ?, updated_at = ? WHERE user_id = ?`,
-        ).run(
-          body.startedAt,
-          body.monthlyPrice,
-          body.previewMode,
-          body.previewExtraMonths,
-          body.note,
-          now,
-          userId,
-        );
-      }
-    })();
+    const v = loadVm(vmId);
+    if (!getBilling(db, vmId))
+      throw new AppError(
+        409,
+        'billing_missing',
+        'VM ini belum punya sewa. Terapkan paket dulu (TRIAL, 1 BULAN, 2 BULAN, atau kustom).',
+      );
+    db.prepare(
+      `UPDATE vm_billing SET started_at = ?, monthly_price = ?, preview_mode = ?, preview_extra_months = ?,
+         note = ?, updated_at = ? WHERE vm_id = ?`,
+    ).run(
+      body.startedAt,
+      body.monthlyPrice,
+      body.previewMode,
+      body.previewExtraMonths,
+      body.note,
+      Date.now(),
+      vmId,
+    );
     audit.record({
       userId: actor(req).id,
+      vmId,
       ip: req.ip,
-      action: cur ? 'billing.update' : 'billing.create',
-      target: u.email,
+      action: 'billing.update',
+      target: v.name,
       result: 'ok',
       meta: {
         monthlyPrice: body.monthlyPrice,
@@ -217,60 +332,93 @@ export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
         previewExtraMonths: body.previewExtraMonths,
       },
     });
-    if (!cur) {
-      notify(
-        db,
-        userId,
-        'billing_created',
-        'Data sewa diatur',
-        'Admin sudah mengatur masa sewa Anda. Lihat rinciannya di menu Langganan.',
-      );
-    }
-    return toView(getBilling(db, userId)!);
+    return detail(vmId);
   });
 
-  /** Catat pembayaran: masa sewa diperpanjang dari akhir masa sewa saat ini (atau dari hari ini bila sudah habis). */
+  /**
+   * Terapkan paket ke VM: pilih paket (profileId) atau isi kustom (months/days). Masa sewa diperpanjang dari akhir
+   * masa sewa saat ini, atau dari hari ini bila sudah habis/belum ada. Dipakai untuk pembelian pertama maupun perpanjangan.
+   */
   app.post(
-    '/api/admin/billing/:userId/payments',
+    '/api/admin/billing/vms/:vmId/periods',
     { onRequest: requireAdmin },
     async (req, reply) => {
-      const { userId } = userParams.parse(req.params);
+      const { vmId } = vmParams.parse(req.params);
       const body = z
         .object({
-          months,
-          amount: z
-            .number()
-            .int()
-            .min(0)
-            .max(MAX_PRICE * 60)
-            .optional(),
+          profileId: z.number().int().positive().optional(),
+          months: monthsN.default(0),
+          days: daysN.default(0),
+          amount: price.optional(),
           paidAt: dateStr.optional(),
           note,
+          // Hanya dipakai saat sewa VM dibuat pertama kali:
+          monthlyPrice: price.optional(),
+          previewMode: z.enum(['follow', 'permanent']).optional(),
+          previewExtraMonths: z.number().int().min(0).max(120).optional(),
         })
         .parse(req.body);
-      const u = loadClient(userId);
-      const b = getBilling(db, userId);
-      if (!b) {
-        throw new AppError(
-          409,
-          'billing_missing',
-          'Data sewa client ini belum diatur. Atur dulu tanggal mulai dan biaya per bulan, baru catat pembayaran.',
-        );
+      const v = loadVm(vmId);
+
+      let label = 'Kustom';
+      let months = body.months;
+      let days = body.days;
+      let defaultAmount: number | null = null;
+      if (body.profileId !== undefined) {
+        const p = db.prepare('SELECT * FROM billing_profiles WHERE id = ?').get(body.profileId) as
+          ProfileRow | undefined;
+        if (!p)
+          throw new AppError(
+            404,
+            'not_found',
+            'Paket tidak ditemukan. Muat ulang halaman lalu pilih paket lagi.',
+          );
+        label = p.name;
+        months = p.months;
+        days = p.days;
+        defaultAmount = p.price;
       }
+      if (!duration({ months, days }))
+        throw new AppError(400, 'invalid_duration', 'Isi lama paket: minimal 1 bulan atau 1 hari.');
+
       const now = Date.now();
-      const from = Math.max(b.paid_until, now);
-      const to = addMonths(from, body.months);
-      const amount = body.amount ?? b.monthly_price * body.months;
+      const cur = getBilling(db, vmId);
+      const from = Math.max(cur?.paid_until ?? 0, now);
+      const to = addPeriod(from, months, days);
+      const monthly = cur?.monthly_price ?? body.monthlyPrice ?? 0;
+      const amount = body.amount ?? defaultAmount ?? monthly * months;
       const id = randomUUID();
       db.transaction(() => {
+        if (!cur) {
+          db.prepare(
+            `INSERT INTO vm_billing (vm_id, plan_label, started_at, monthly_price, paid_until, preview_mode,
+             preview_extra_months, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)`,
+          ).run(
+            vmId,
+            label,
+            now,
+            monthly,
+            to,
+            body.previewMode ?? 'follow',
+            body.previewExtraMonths ?? 0,
+            now,
+            now,
+          );
+        } else {
+          db.prepare(
+            'UPDATE vm_billing SET paid_until = ?, plan_label = ?, notified_stage = 0, updated_at = ? WHERE vm_id = ?',
+          ).run(to, label, now, vmId);
+        }
         db.prepare(
-          `INSERT INTO billing_payments (id, user_id, paid_at, months, amount, period_from, period_to, note, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO vm_billing_payments (id, vm_id, paid_at, label, months, days, amount, period_from, period_to, note, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
-          userId,
+          vmId,
           body.paidAt ?? now,
-          body.months,
+          label,
+          months,
+          days,
           amount,
           from,
           to,
@@ -278,64 +426,68 @@ export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
           actor(req).id,
           now,
         );
-        db.prepare(
-          'UPDATE billing_accounts SET paid_until = ?, notified_stage = 0, updated_at = ? WHERE user_id = ?',
-        ).run(to, now, userId);
       })();
       audit.record({
         userId: actor(req).id,
+        vmId,
         ip: req.ip,
-        action: 'billing.payment',
-        target: u.email,
+        action: 'billing.period',
+        target: v.name,
         result: 'ok',
-        meta: { months: body.months, amount },
+        meta: { label, months, days, amount },
       });
-      notify(
-        db,
-        userId,
-        'billing_paid',
-        'Pembayaran sewa dicatat',
-        `Pembayaran ${body.months} bulan dicatat. Masa sewa Anda kini berlaku sampai ${new Date(to).toISOString().slice(0, 10)}.`,
-      );
+      const owner = vmOwner(db, vmId);
+      if (owner) {
+        notify(
+          db,
+          owner.id,
+          'billing_paid',
+          `Sewa VM ${v.name} diperpanjang`,
+          `Paket ${label} (${durationText(months, days)}) diterapkan. Sewa VM ${v.name} berlaku sampai ${new Date(to).toISOString().slice(0, 10)}.`,
+        );
+      }
       reply.code(201);
-      return { ...toView(getBilling(db, userId)!), payments: payments(userId).map(toPayment) };
+      return detail(vmId);
     },
   );
 
-  /** Batalkan pembayaran TERAKHIR (salah catat): masa sewa kembali ke sebelum pembayaran itu. */
+  /** Batalkan pembayaran/paket TERAKHIR (salah catat): masa sewa kembali ke sebelum itu. */
   app.delete(
-    '/api/admin/billing/:userId/payments/:paymentId',
+    '/api/admin/billing/vms/:vmId/payments/:paymentId',
     { onRequest: requireAdmin },
     async (req) => {
-      const { userId, paymentId } = paymentParams.parse(req.params);
-      const u = loadClient(userId);
+      const { vmId, paymentId } = paymentParams.parse(req.params);
+      const v = loadVm(vmId);
       const last = db
         .prepare(
-          'SELECT * FROM billing_payments WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+          'SELECT * FROM vm_billing_payments WHERE vm_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
         )
-        .get(userId) as PaymentRow | undefined;
+        .get(vmId) as PaymentRow | undefined;
       if (!last || last.id !== paymentId) {
         throw new AppError(
           409,
           'not_last_payment',
-          'Hanya pembayaran terakhir yang bisa dibatalkan. Batalkan yang lebih baru dulu, atau catat koreksi sebagai pembayaran baru.',
+          'Hanya pembayaran terakhir yang bisa dibatalkan. Batalkan yang lebih baru dulu, atau terapkan paket baru sebagai koreksi.',
         );
       }
       db.transaction(() => {
-        db.prepare('DELETE FROM billing_payments WHERE id = ?').run(paymentId);
+        db.prepare('DELETE FROM vm_billing_payments WHERE id = ?').run(paymentId);
         db.prepare(
-          'UPDATE billing_accounts SET paid_until = ?, notified_stage = 0, updated_at = ? WHERE user_id = ?',
-        ).run(last.period_from, Date.now(), userId);
+          'UPDATE vm_billing SET paid_until = ?, notified_stage = 0, updated_at = ? WHERE vm_id = ?',
+        ).run(last.period_from, Date.now(), vmId);
       })();
       audit.record({
         userId: actor(req).id,
+        vmId,
         ip: req.ip,
         action: 'billing.payment_void',
-        target: u.email,
+        target: v.name,
         result: 'ok',
-        meta: { months: last.months, amount: last.amount },
+        meta: { label: last.label, amount: last.amount },
       });
-      return { ...toView(getBilling(db, userId)!), payments: payments(userId).map(toPayment) };
+      // Bila periode dibatalkan membuat sewa langsung habis, putuskan terminal client sekarang juga.
+      sweepBilling(ctx);
+      return detail(vmId);
     },
   );
 }

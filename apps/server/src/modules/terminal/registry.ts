@@ -4,6 +4,8 @@ export interface TerminalHandle {
   userId: string;
   vmId: string;
   authSessionId: string;
+  /** Sesi milik admin (tidak ikut diputus saat sewa VM habis). */
+  isAdmin?: boolean;
   close(reason: string): void;
 }
 
@@ -32,8 +34,9 @@ export class TerminalRegistry {
     for (const h of [...this.handles.values()])
       if (h.authSessionId === authSessionId) h.close(reason);
   }
-  closeByVm(vmId: string, reason: string): void {
-    for (const h of [...this.handles.values()]) if (h.vmId === vmId) h.close(reason);
+  closeByVm(vmId: string, reason: string, opts: { skipAdmin?: boolean } = {}): void {
+    for (const h of [...this.handles.values()])
+      if (h.vmId === vmId && !(opts.skipAdmin && h.isAdmin)) h.close(reason);
   }
   closeAll(reason: string): void {
     for (const h of [...this.handles.values()]) h.close(reason);

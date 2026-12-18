@@ -217,7 +217,7 @@ export class PreviewManager {
       // Preview buatan pengguna berhenti saat masa sewa (plus bulan tambahan dari admin) berakhir.
       // Preview permanen yang diatur admin per preview, dan preview sistem (phpMyAdmin), tidak ikut.
       if (p.purpose === null && !isPermanent(p.expires_at)) {
-        const deadline = previewDeadline(db, p.user_id);
+        const deadline = previewDeadline(db, p.vm_id);
         if (deadline !== null && deadline <= now) {
           this.remove(p.id);
           notify(

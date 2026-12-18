@@ -125,16 +125,11 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
     return p;
   };
 
-  const vmOwnerId = (vmId: string): string | null =>
-    (
-      db.prepare('SELECT user_id FROM vm_access WHERE vm_id = ?').get(vmId) as
-        { user_id: string } | undefined
-    )?.user_id ?? null;
   const rentalEnded = () =>
     new AppError(
       403,
       'rental_ended',
-      'Masa sewa Anda sudah berakhir, jadi preview web tidak bisa dibuat atau diperpanjang. Hubungi admin untuk memperpanjang sewa.',
+      'Masa sewa VM ini sudah berakhir, jadi preview web tidak bisa dibuat atau diperpanjang. Hubungi admin untuk memperpanjang sewa.',
     );
 
   const requireEnabled = () => {
@@ -155,8 +150,7 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
         'SELECT * FROM previews WHERE vm_id = ? AND expires_at > ? AND purpose IS NULL ORDER BY created_at DESC',
       )
       .all(vm.id, Date.now()) as PreviewRow[];
-    const ownerId = vmOwnerId(vm.id);
-    const rentalUntil = ownerId ? previewDeadline(db, ownerId) : null;
+    const rentalUntil = previewDeadline(db, vm.id);
     return {
       enabled: true,
       maxPerVm: MAX_PREVIEWS_PER_VM,
@@ -192,7 +186,7 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
       }
       const now = Date.now();
       // Preview mengikuti masa sewa: tidak bisa dibuat setelah sewa (plus bulan tambahan dari admin) berakhir.
-      const deadline = previewDeadline(db, user.id);
+      const deadline = previewDeadline(db, vm.id);
       if (deadline !== null && deadline <= now) throw rentalEnded();
       const active = db
         .prepare('SELECT port FROM previews WHERE vm_id = ? AND expires_at > ? AND purpose IS NULL')
@@ -301,7 +295,7 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       }
       // Memperpanjang tidak pernah memperpendek masa berlaku yang sudah lebih lama (mis. diatur admin).
-      const deadline = previewDeadline(db, current.user_id);
+      const deadline = actor(req).role === 'admin' ? null : previewDeadline(db, vm.id);
       if (deadline !== null && deadline <= Date.now()) throw rentalEnded();
       const expires = Math.max(
         current.expires_at,

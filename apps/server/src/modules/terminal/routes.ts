@@ -4,6 +4,7 @@ import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { actor, requireActive, requireAuthed } from '../../auth/plugin.js';
 import type { Ctx } from '../../context.js';
+import { assertRentalActive, isRentalExpired } from '../billing/service.js';
 import { AppError } from '../../errors.js';
 import { assertVmAccess, type VmRow } from '../../rbac/index.js';
 import { openSsh } from '../../ssh/connect.js';
@@ -61,6 +62,8 @@ export function terminalRoutes(app: FastifyInstance, ctx: Ctx): void {
           const user = actor(req);
           const { vmId } = z.object({ vmId: z.string().uuid() }).parse(req.params);
           const vm = assertVmAccess(ctx.db, user, vmId, 'terminal');
+          // Sewa VM habis: client tidak boleh membuka terminal (admin tetap bisa).
+          assertRentalActive(ctx.db, user, vm);
           if (
             ctx.terminals.countForUser(user.id) >= MAX_TERMINALS_PER_USER ||
             ctx.terminals.countForVm(vm.id) >= MAX_TERMINALS_PER_VM
@@ -109,6 +112,7 @@ export function terminalRoutes(app: FastifyInstance, ctx: Ctx): void {
         userId: user.id,
         vmId: vm.id,
         authSessionId: session.id,
+        isAdmin: user.role === 'admin',
         close: (r) => cleanup(r),
       });
 
@@ -117,6 +121,9 @@ export function terminalRoutes(app: FastifyInstance, ctx: Ctx): void {
           { status: string } | undefined;
         if (!row || row.status !== 'active' || !ctx.sessions.isLive(session.id))
           return cleanup('Sesi login berakhir');
+        // Sewa VM habis saat sesi berjalan: putuskan (admin dikecualikan).
+        if (user.role !== 'admin' && isRentalExpired(ctx.db, vm.id))
+          return cleanup('Masa sewa VM berakhir. Hubungi admin untuk memperpanjang.');
         if (Date.now() - lastActivity > IDLE_CLOSE_MS)
           cleanup('Terminal ditutup karena tidak aktif 30 menit');
       }, LIVENESS_CHECK_MS);
