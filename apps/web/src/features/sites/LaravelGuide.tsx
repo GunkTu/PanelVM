@@ -20,7 +20,7 @@ export function LaravelGuide({ vmId }: { vmId: string }) {
     <details className="group mt-4 card p-0">
       <summary className="flex cursor-pointer list-none items-center gap-2 p-4 font-semibold text-navy">
         <BookOpen aria-hidden="true" className="h-5 w-5 text-slate-500" />
-        Panduan deploy Laravel, langkah demi langkah
+        Panduan deploy Laravel (tombol cepat: menu situs → Siapkan Laravel)
         <ChevronDown
           aria-hidden="true"
           className="ml-auto h-4 w-4 text-slate-400 transition-transform group-open:rotate-180"
@@ -52,6 +52,12 @@ export function LaravelGuide({ vmId }: { vmId: string }) {
           <code>vendor</code> dan <code>node_modules</code>), atau pakai tab{' '}
           <em>Dari URL / Google Drive</em> untuk file besar, atau tab <em>Dari Git</em>. Composer
           akan memasang dependensi otomatis.
+        </li>
+        <li>
+          <strong>Cara tercepat:</strong> klik titik tiga di kartu situs →{' '}
+          <strong>Siapkan Laravel</strong>. Panel menampilkan urutan yang benar (.env, composer,
+          key, database, migrasi, storage, cache) dengan status tiap langkah dan menjalankannya
+          berurutan. Langkah 5 dan 6 di bawah adalah penjelasan manualnya.
         </li>
         <li>
           <strong>Isi file .env</strong> lewat tombol <em>Edit .env</em> di kartu situs. Bagian yang

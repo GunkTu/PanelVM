@@ -119,6 +119,122 @@ export interface DeployPlanInput {
   extraExcludes?: string[];
 }
 
+// --- Langkah-langkah Laravel yang dipakai bersama oleh deploy dan "Siapkan Laravel" ---
+
+export const stepEnvFromExample = (root: string): Step => ({
+  title: 'Buat .env dari .env.example',
+  argv: inDir(root, [
+    'sh',
+    '-c',
+    '[ -f .env ] || { [ -f .env.example ] && cp .env.example .env; } || true',
+  ]),
+});
+
+export const stepWritableDirs = (root: string): Step => ({
+  title: 'Pastikan folder tulis Laravel ada',
+  argv: inDir(root, [
+    'mkdir',
+    '-p',
+    'storage/app/public',
+    'storage/framework/cache/data',
+    'storage/framework/sessions',
+    'storage/framework/views',
+    'storage/logs',
+    'bootstrap/cache',
+  ]),
+});
+
+export const stepComposerInstall = (root: string, v: string): Step => ({
+  title: 'Composer install (tanpa dev, autoload dioptimalkan)',
+  argv: [
+    'sh',
+    '-c',
+    'cd "$1" && [ -f composer.json ] || { echo "composer.json tidak ada, dilewati."; exit 0; }; shift; exec "$@"',
+    'sh',
+    root,
+    ...composerIn(root, v, [
+      'install',
+      '--no-dev',
+      '--optimize-autoloader',
+      '--no-interaction',
+      '--no-progress',
+    ]),
+  ],
+  env: { COMPOSER_ALLOW_SUPERUSER: '1' },
+  timeoutMs: 20 * 60_000,
+});
+
+export const stepKeyGenerate = (root: string, v: string): Step => ({
+  title: 'Buat APP_KEY bila belum ada',
+  argv: inDir(root, [
+    'sh',
+    '-c',
+    `[ -f artisan ] && [ -f .env ] || { echo "artisan atau .env tidak ada, dilewati."; exit 0; }; grep -q '^APP_KEY=.\\+' .env && { echo "APP_KEY sudah ada."; exit 0; }; exec php${v} artisan key:generate --force`,
+  ]),
+});
+
+export const stepStorageLink = (root: string, v: string): Step => ({
+  title: 'Buat symlink storage',
+  argv: phpIn(root, v, ['artisan', 'storage:link']),
+  tolerateFail: true,
+});
+
+export const stepMigrate = (root: string, v: string): Step => ({
+  title: 'Jalankan migrasi database',
+  argv: phpIn(root, v, ['artisan', 'migrate', '--force']),
+  timeoutMs: 20 * 60_000,
+  // Berhenti menunggu pengguna memperbaiki .env alih-alih gagal dengan kesalahan SQL yang membingungkan.
+  gate: {
+    title: 'Koneksi database dari .env',
+    argv: phpIn(root, v, ['-r', DB_CHECK_PHP]),
+    timeoutMs: 30_000,
+    message: (detail) =>
+      `Migrasi ditunda karena aplikasi belum bisa terhubung ke database.
+${detail}
+
+Langkah: (1) buka menu Database lalu buat database dan user untuk aplikasi ini, (2) di halaman Situs Web klik Edit .env dan isi DB_CONNECTION, DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD, (3) kembali ke sini lalu klik Lanjutkan. Klik Batalkan bila ingin berhenti.`,
+    cancelMessage:
+      'Dibatalkan sebelum migrasi. Kode sudah ter-deploy; perbaiki .env lalu jalankan migrasi dari tombol Artisan atau deploy ulang.',
+  },
+});
+
+export const stepSeed = (root: string, v: string): Step => ({
+  title: 'Isi data awal (db:seed)',
+  argv: phpIn(root, v, ['artisan', 'db:seed', '--force']),
+  timeoutMs: 20 * 60_000,
+});
+
+export const stepOptimize = (root: string, v: string): Step => ({
+  title: 'Cache konfigurasi, route, dan view',
+  argv: phpIn(root, v, ['artisan', 'optimize']),
+  tolerateFail: true,
+});
+
+export const stepOwner = (root: string): Step => ({
+  title: 'Atur pemilik file ke www-data',
+  argv: ['chown', '-R', 'www-data:www-data', '--', root],
+  timeoutMs: 5 * 60_000,
+});
+
+export const stepWritePerms = (root: string): Step => ({
+  title: 'Izinkan tulis di storage dan bootstrap/cache',
+  argv: inDir(root, ['chmod', '-R', 'ug+rwX', 'storage', 'bootstrap/cache']),
+  tolerateFail: true,
+});
+
+export const stepReloadFpm = (v: string): Step => ({
+  // systemd bila ada; VM tanpa systemd (mis. container) memakai sinyal USR2 ke master php-fpm.
+  title: `Muat ulang PHP-FPM ${v}`,
+  argv: [
+    'sh',
+    '-c',
+    'systemctl reload "php$1-fpm" 2>/dev/null || kill -USR2 "$(cat "/run/php/php$1-fpm.pid")"',
+    'sh',
+    v,
+  ],
+  tolerateFail: true,
+});
+
 export function deploySteps(i: DeployPlanInput): Step[] {
   const root = siteRoot(i.domain);
   const laravel = i.kind === 'laravel';
@@ -145,117 +261,159 @@ export function deploySteps(i: DeployPlanInput): Step[] {
   ];
 
   if (laravel && v) {
-    steps.push({
-      title: 'Pastikan folder tulis Laravel ada',
-      argv: inDir(root, [
-        'mkdir',
-        '-p',
-        'storage/app/public',
-        'storage/framework/cache/data',
-        'storage/framework/sessions',
-        'storage/framework/views',
-        'storage/logs',
-        'bootstrap/cache',
-      ]),
-    });
-    if (!i.envExists) {
-      steps.push({
-        title: 'Buat .env dari .env.example',
-        argv: inDir(root, [
-          'sh',
-          '-c',
-          '[ -f .env ] || { [ -f .env.example ] && cp .env.example .env; } || true',
-        ]),
-      });
-    }
-    if (i.opts.composer) {
-      steps.push({
-        title: 'Composer install (tanpa dev, autoload dioptimalkan)',
-        argv: [
-          'sh',
-          '-c',
-          'cd "$1" && [ -f composer.json ] || { echo "composer.json tidak ada, dilewati."; exit 0; }; shift; exec "$@"',
-          'sh',
-          root,
-          ...composerIn(root, v, [
-            'install',
-            '--no-dev',
-            '--optimize-autoloader',
-            '--no-interaction',
-            '--no-progress',
-          ]),
-        ],
-        env: { COMPOSER_ALLOW_SUPERUSER: '1' },
-        timeoutMs: 20 * 60_000,
-      });
-    }
-    steps.push(
-      {
-        title: 'Buat APP_KEY bila belum ada',
-        argv: inDir(root, [
-          'sh',
-          '-c',
-          `[ -f artisan ] && [ -f .env ] || { echo "artisan atau .env tidak ada, dilewati."; exit 0; }; grep -q '^APP_KEY=.\\+' .env && { echo "APP_KEY sudah ada."; exit 0; }; exec php${v} artisan key:generate --force`,
-        ]),
-      },
-      {
-        title: 'Buat symlink storage',
-        argv: phpIn(root, v, ['artisan', 'storage:link']),
-        tolerateFail: true,
-      },
-    );
-    if (i.opts.migrate)
-      steps.push({
-        title: 'Jalankan migrasi database',
-        argv: phpIn(root, v, ['artisan', 'migrate', '--force']),
-        timeoutMs: 20 * 60_000,
-        // Berhenti menunggu pengguna memperbaiki .env alih-alih gagal dengan kesalahan SQL yang membingungkan.
-        gate: {
-          title: 'Koneksi database dari .env',
-          argv: phpIn(root, v, ['-r', DB_CHECK_PHP]),
-          timeoutMs: 30_000,
-          message: (detail) =>
-            `Migrasi ditunda karena aplikasi belum bisa terhubung ke database.
-${detail}
-
-Langkah: (1) buka menu Database lalu buat database dan user untuk aplikasi ini, (2) di halaman Situs Web klik Edit .env dan isi DB_CONNECTION, DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD, (3) kembali ke sini lalu klik Lanjutkan. Klik Batalkan bila ingin berhenti.`,
-          cancelMessage:
-            'Dibatalkan sebelum migrasi. Kode sudah ter-deploy; perbaiki .env lalu jalankan migrasi dari tombol Artisan atau deploy ulang.',
-        },
-      });
-    if (i.opts.optimize)
-      steps.push({
-        title: 'Cache konfigurasi, route, dan view',
-        argv: phpIn(root, v, ['artisan', 'optimize']),
-        tolerateFail: true,
-      });
+    steps.push(stepWritableDirs(root));
+    if (!i.envExists) steps.push(stepEnvFromExample(root));
+    if (i.opts.composer) steps.push(stepComposerInstall(root, v));
+    steps.push(stepKeyGenerate(root, v), stepStorageLink(root, v));
+    if (i.opts.migrate) steps.push(stepMigrate(root, v));
+    if (i.opts.optimize) steps.push(stepOptimize(root, v));
   }
 
-  steps.push({
-    title: 'Atur pemilik file ke www-data',
-    argv: ['chown', '-R', 'www-data:www-data', '--', root],
-    timeoutMs: 5 * 60_000,
-  });
-  if (laravel) {
-    steps.push({
-      title: 'Izinkan tulis di storage dan bootstrap/cache',
-      argv: inDir(root, ['chmod', '-R', 'ug+rwX', 'storage', 'bootstrap/cache']),
-      tolerateFail: true,
-    });
+  steps.push(stepOwner(root));
+  if (laravel) steps.push(stepWritePerms(root));
+  if (v) steps.push(stepReloadFpm(v));
+  return steps;
+}
+
+// --- "Siapkan Laravel": urutan setup yang benar, dengan status tiap langkah ---
+
+/** Langkah setup Laravel dalam URUTAN BAKU. Urutan ini yang menjawab "artisan mana dulu". */
+export const LARAVEL_SETUP_KEYS = [
+  'env',
+  'deps',
+  'key',
+  'database',
+  'migrate',
+  'seed',
+  'storage',
+  'optimize',
+] as const;
+export type LaravelSetupKey = (typeof LARAVEL_SETUP_KEYS)[number];
+
+/** Skrip pemeriksa baca-saja (statis, tanpa interpolasi). Satu baris `kunci=0|1` per pemeriksaan. */
+export const LARAVEL_CHECK_SCRIPT = [
+  '[ -f artisan ] && [ -f composer.json ] && echo app=1 || echo app=0',
+  '[ -f .env ] && echo env=1 || echo env=0',
+  '[ -f vendor/autoload.php ] && echo deps=1 || echo deps=0',
+  "grep -q '^APP_KEY=.\\+' .env 2>/dev/null && echo key=1 || echo key=0",
+  "{ grep -q '^DB_DATABASE=.\\+' .env 2>/dev/null || grep -q '^DB_CONNECTION=sqlite' .env 2>/dev/null; } && echo database=1 || echo database=0",
+  '[ -L public/storage ] && echo storage=1 || echo storage=0',
+  '[ -f bootstrap/cache/config.php ] && echo optimize=1 || echo optimize=0',
+].join('\n');
+
+export type LaravelFlags = Record<
+  'app' | 'env' | 'deps' | 'key' | 'database' | 'storage' | 'optimize',
+  boolean
+>;
+
+export function parseLaravelCheck(out: string): LaravelFlags {
+  const f: LaravelFlags = {
+    app: false,
+    env: false,
+    deps: false,
+    key: false,
+    database: false,
+    storage: false,
+    optimize: false,
+  };
+  for (const line of out.split('\n')) {
+    const m = /^(app|env|deps|key|database|storage|optimize)=([01])$/.exec(line.trim());
+    if (m) f[m[1] as keyof LaravelFlags] = m[2] === '1';
   }
-  if (v) {
-    // systemd bila ada; VM tanpa systemd (mis. container) memakai sinyal USR2 ke master php-fpm.
-    steps.push({
-      title: `Muat ulang PHP-FPM ${v}`,
-      argv: [
-        'sh',
-        '-c',
-        'systemctl reload "php$1-fpm" 2>/dev/null || kill -USR2 "$(cat "/run/php/php$1-fpm.pid")"',
-        'sh',
-        v,
-      ],
-      tolerateFail: true,
-    });
-  }
+  return f;
+}
+
+export interface LaravelStepInfo {
+  key: LaravelSetupKey;
+  title: string;
+  /** Penjelasan singkat: apa yang dilakukan dan kenapa di urutan ini. */
+  hint: string;
+  /** done = terdeteksi sudah; todo = belum; manual = tidak bisa dideteksi otomatis (jalankan sesuai kebutuhan). */
+  state: 'done' | 'todo' | 'manual';
+  /** database dikerjakan lewat dialog "Siapkan database", bukan job otomatis. */
+  runnable: boolean;
+}
+
+export function laravelChecklist(f: LaravelFlags): LaravelStepInfo[] {
+  return [
+    {
+      key: 'env',
+      title: 'File .env',
+      hint: 'Dibuat dari .env.example. Berisi pengaturan aplikasi dan database.',
+      state: f.env ? 'done' : 'todo',
+      runnable: true,
+    },
+    {
+      key: 'deps',
+      title: 'Dependensi (composer install)',
+      hint: 'Memasang folder vendor. Harus sebelum perintah artisan apa pun.',
+      state: f.deps ? 'done' : 'todo',
+      runnable: true,
+    },
+    {
+      key: 'key',
+      title: 'APP_KEY (key:generate)',
+      hint: 'Kunci enkripsi aplikasi. Butuh .env dan vendor.',
+      state: f.key ? 'done' : 'todo',
+      runnable: true,
+    },
+    {
+      key: 'database',
+      title: 'Database terhubung di .env',
+      hint: 'Buat database dan isi DB_* di .env. Lewat tombol "Siapkan database".',
+      state: f.database ? 'done' : 'todo',
+      runnable: false,
+    },
+    {
+      key: 'migrate',
+      title: 'Migrasi (migrate)',
+      hint: 'Membuat tabel. Butuh database sudah terhubung; bila belum, proses menunggu Anda memperbaiki .env.',
+      state: 'manual',
+      runnable: true,
+    },
+    {
+      key: 'seed',
+      title: 'Data awal (db:seed), opsional',
+      hint: 'Hanya bila aplikasi punya seeder. Jalankan setelah migrasi.',
+      state: 'manual',
+      runnable: true,
+    },
+    {
+      key: 'storage',
+      title: 'Symlink storage (storage:link)',
+      hint: 'Agar file unggahan di storage/app/public bisa diakses dari web.',
+      state: f.storage ? 'done' : 'todo',
+      runnable: true,
+    },
+    {
+      key: 'optimize',
+      title: 'Cache (optimize)',
+      hint: 'Terakhir. Mempercepat aplikasi; jalankan ulang setelah mengubah .env.',
+      state: f.optimize ? 'done' : 'todo',
+      runnable: true,
+    },
+  ];
+}
+
+/**
+ * Susun job untuk langkah-langkah terpilih, SELALU dalam urutan baku (urutan pilihan pengguna diabaikan).
+ * Diakhiri pemilik file, izin tulis, dan reload PHP-FPM.
+ */
+export function laravelSetupSteps(
+  domain: string,
+  phpVersion: string,
+  keys: readonly LaravelSetupKey[],
+): Step[] {
+  const root = siteRoot(domain);
+  const want = new Set(keys);
+  const steps: Step[] = [stepWritableDirs(root)];
+  if (want.has('env')) steps.push(stepEnvFromExample(root));
+  if (want.has('deps')) steps.push(stepComposerInstall(root, phpVersion));
+  if (want.has('key')) steps.push(stepKeyGenerate(root, phpVersion));
+  if (want.has('migrate')) steps.push(stepMigrate(root, phpVersion));
+  if (want.has('seed')) steps.push(stepSeed(root, phpVersion));
+  if (want.has('storage')) steps.push(stepStorageLink(root, phpVersion));
+  if (want.has('optimize')) steps.push(stepOptimize(root, phpVersion));
+  steps.push(stepOwner(root), stepWritePerms(root), stepReloadFpm(phpVersion));
   return steps;
 }

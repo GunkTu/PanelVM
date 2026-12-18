@@ -7,6 +7,7 @@ import {
   FileText,
   Folder,
   Globe,
+  ListChecks,
   Plus,
   SquareTerminal,
   Star,
@@ -31,6 +32,7 @@ import type { Job } from '../../lib/types';
 import { uploadRaw } from '../../lib/upload';
 import { useVmId } from '../layout/useVmId';
 import { LaravelGuide } from './LaravelGuide';
+import { LaravelSetupDialog } from './LaravelSetupDialog';
 import { SiteDatabaseDialog } from './SiteDatabaseDialog';
 import { ContextMenu, type MenuItem } from '../files/ContextMenu';
 
@@ -87,7 +89,7 @@ const ARTISAN = [
 const RISKY_ARTISAN = new Set(['migrate', 'db:seed', 'key:generate']);
 
 type Dialog = {
-  kind: 'deploy' | 'artisan' | 'php' | 'delete' | 'docroot' | 'default' | 'database';
+  kind: 'deploy' | 'artisan' | 'laravel' | 'php' | 'delete' | 'docroot' | 'default' | 'database';
   site: Site;
 } | null;
 
@@ -328,6 +330,12 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
       : []),
     ...(s.kind === 'laravel'
       ? [
+          {
+            key: 'laravel',
+            label: 'Siapkan Laravel...',
+            icon: <ListChecks className="h-4 w-4" />,
+            onSelect: () => setDialog({ kind: 'laravel', site: s }),
+          },
           {
             key: 'artisan',
             label: 'Artisan...',
@@ -951,6 +959,20 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           </p>
         )}
       </Modal>
+
+      <LaravelSetupDialog
+        key={dialog?.kind === 'laravel' ? dialog.site.id : 'laravel-closed'}
+        open={dialog?.kind === 'laravel'}
+        vmId={vmId}
+        site={site}
+        onClose={closeDialog}
+        onStarted={(job) => {
+          setJobSite(site ?? null);
+          setJobId(job.id);
+          closeDialog();
+        }}
+        onOpenDatabase={() => site && setDialog({ kind: 'database', site })}
+      />
 
       <SiteDatabaseDialog
         key={dialog?.kind === 'database' ? dialog.site.id : 'closed'}

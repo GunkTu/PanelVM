@@ -286,6 +286,8 @@ describe('otorisasi modul Fase 2 (matriks IDOR, tanpa VM nyata)', () => {
     ['POST', `sites/${fakeSite}/php`],
     ['POST', `sites/${fakeSite}/delete`],
     ['POST', `sites/${fakeSite}/artisan`],
+    ['GET', `sites/${fakeSite}/laravel/status`],
+    ['POST', `sites/${fakeSite}/laravel/setup`],
     ['POST', `sites/${fakeSite}/deploy?filename=a.zip`],
     ['POST', `sites/${fakeSite}/deploy-git`],
   ];

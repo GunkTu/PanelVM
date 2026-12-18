@@ -19,10 +19,16 @@ import { privOpts, withVm } from '../vms/service.js';
 import {
   ARTISAN_COMMANDS,
   deploySteps,
+  LARAVEL_CHECK_SCRIPT,
+  LARAVEL_SETUP_KEYS,
+  laravelChecklist,
+  laravelSetupSteps,
+  parseLaravelCheck,
   phpIn,
   type ArtisanCommand,
   type DeployOptions,
 } from './deploy.js';
+import { inDir } from '../../ssh/shell.js';
 import { APACHE_MODULES } from './apache.js';
 import {
   defaultDocRootRel,
@@ -655,6 +661,89 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
       );
       rec(req, vm, userId, 'artisan', site.domain, r.code === 0 ? 'ok' : 'fail', { command });
       return { command, code: r.code, output: `${r.stdout}${r.stderr}`.slice(-64 * 1024) };
+    },
+  );
+
+  /** Daftar langkah setup Laravel dalam urutan yang benar, dengan status tiap langkah (pemeriksaan baca-saja). */
+  app.get(
+    '/api/vms/:vmId/sites/:siteId/laravel/status',
+    { config: rateLimit(30), onRequest: requireActive },
+    async (req) => {
+      const { vm } = access(req);
+      const { siteId } = siteParams.parse(req.params);
+      const site = loadSite(vm, siteId);
+      if (site.kind !== 'laravel' || !site.php_version)
+        throw new AppError(400, 'not_laravel', 'Panduan setup hanya untuk situs Laravel.');
+      const r = await withVm(ctx, vm, (lease) =>
+        exec(vm, lease, inDir(site.root_path, ['sh', '-c', LARAVEL_CHECK_SCRIPT]), {
+          timeoutMs: 20_000,
+        }),
+      );
+      const flags = parseLaravelCheck(r.stdout);
+      const steps = laravelChecklist(flags);
+      // Saran: langkah otomatis yang belum selesai (migrasi dan seed hanya bila .env database sudah terisi).
+      const next = steps.find((s) => s.state === 'todo' && s.runnable);
+      return {
+        domain: site.domain,
+        phpVersion: site.php_version,
+        codeReady: flags.app,
+        steps,
+        nextKey: next?.key ?? null,
+        pendingKeys: steps.filter((s) => s.state === 'todo' && s.runnable).map((s) => s.key),
+      };
+    },
+  );
+
+  /** Jalankan langkah setup terpilih sebagai satu job, SELALU dalam urutan baku (bukan urutan klik). */
+  app.post(
+    '/api/vms/:vmId/sites/:siteId/laravel/setup',
+    { config: rateLimit(10), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const { siteId } = siteParams.parse(req.params);
+      const site = loadSite(vm, siteId);
+      if (site.kind !== 'laravel' || !site.php_version)
+        throw new AppError(400, 'not_laravel', 'Panduan setup hanya untuk situs Laravel.');
+      const runnable = LARAVEL_SETUP_KEYS.filter((k) => k !== 'database') as [
+        Exclude<(typeof LARAVEL_SETUP_KEYS)[number], 'database'>,
+        ...Exclude<(typeof LARAVEL_SETUP_KEYS)[number], 'database'>[],
+      ];
+      const { steps: keys } = z
+        .object({ steps: z.array(z.enum(runnable)).min(1).max(runnable.length) })
+        .parse(req.body);
+      if (ctx.jobs.hasRunning(vm.id))
+        throw new AppError(
+          409,
+          'job_running',
+          'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu coba lagi.',
+        );
+      const phpVersion = site.php_version;
+      const job = ctx.jobs.start(
+        {
+          vmId: vm.id,
+          userId,
+          ip: req.ip,
+          kind: 'laravel-setup',
+          title: `Setup Laravel ${site.domain}`,
+          vmName: vm.name,
+        },
+        (log, ctl) =>
+          withVm(ctx, vm, async (lease) => {
+            log(
+              `Langkah dijalankan berurutan: ${runnable.filter((k) => keys.includes(k)).join(' > ')}\n\n`,
+            );
+            await runSteps(
+              lease.client,
+              privOpts(vm),
+              laravelSetupSteps(site.domain, phpVersion, keys),
+              log,
+              ctl,
+            );
+            log('\n[SELESAI] Setup berhasil.\n');
+          }),
+      );
+      rec(req, vm, userId, 'laravel_setup', site.domain, 'ok', { steps: keys });
+      return toPublicJob(job, false);
     },
   );
 
