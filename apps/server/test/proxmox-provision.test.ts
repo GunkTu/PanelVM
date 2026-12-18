@@ -741,7 +741,11 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     >;
     expect(f['ssh-public-keys']).toBe(String(vm.ssh_public_key).trim());
     expect(JSON.stringify(writes)).not.toMatch(/PRIVATE KEY/);
-    expect(vm).toMatchObject({ name: 'ct-teman1', ssh_user: 'root', status: 'unknown' });
+    // host key disetujui otomatis dan koneksi diuji: CT langsung online dan bisa dikelola dari panel
+    expect(vm).toMatchObject({ name: 'ct-teman1', ssh_user: 'root', status: 'online' });
+    expect(String(vm.host_key_fingerprint)).toMatch(/^SHA256:/);
+    expect(job.log).toContain('CT terhubung ke panel dan berstatus online');
+    expect(f.password).toBeUndefined(); // tanpa password bila tidak diisi
     expect(
       ctx.db.prepare('SELECT node, vmid, kind FROM vm_proxmox WHERE vm_id = ?').get(vmId),
     ).toEqual({ node: 'pve1', vmid: 200, kind: 'lxc' });
@@ -762,6 +766,36 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     expect(audit).toContain('proxmox.ct_create');
     expect(audit).toContain('proxmox.ct_created');
     expect(audit).not.toContain(PVE_SECRET);
+  });
+
+  it('password root dikirim ke Proxmox saja: tidak masuk log, audit, atau respons', async () => {
+    reset();
+    const pw = 'Rahasia-Kuat-123';
+    const res = await create({ rootPassword: pw });
+    expect(res.body).not.toContain(pw);
+    const { vmId, job } = await finish(res);
+    expect(job.status, job.log).toBe('succeeded');
+    const post = fake.requests.find((r) => r.method === 'POST' && r.path === '/nodes/pve1/lxc')!;
+    expect(post.form.password).toBe(pw);
+    expect(JSON.stringify(job)).not.toContain(pw);
+    expect(JSON.stringify(ctx.db.prepare('SELECT * FROM audit_logs').all())).not.toContain(pw);
+    expect(
+      JSON.stringify(ctx.db.prepare('SELECT * FROM vms WHERE id = ?').get(vmId)),
+    ).not.toContain(pw);
+    for (const bad of ['pendek', 'ada spasi di sini 123', 'x'.repeat(129), 'tab\tdi-tengah-1']) {
+      const r = await create({ name: 'ct-pw', ip: '127.0.0.5/8', rootPassword: bad });
+      expect(r.statusCode, bad).toBe(400);
+    }
+  });
+
+  it('tanpa setuju otomatis: host key menunggu persetujuan admin seperti biasa', async () => {
+    reset();
+    const { vmId, job } = await finish(await create({ autoApproveHostKey: false }));
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toContain('Kelola VM');
+    expect(
+      ctx.db.prepare('SELECT host_key_fingerprint f, status s FROM vms WHERE id = ?').get(vmId),
+    ).toEqual({ f: null, s: 'unknown' });
   });
 
   it('template belum ada: diunduh dulu (pveam), baru CT dibuat', async () => {

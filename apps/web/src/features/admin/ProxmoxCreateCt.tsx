@@ -44,6 +44,8 @@ interface Form {
   dns: string;
   sshPort: string;
   nesting: boolean;
+  rootPassword: string;
+  autoApprove: boolean;
 }
 const EMPTY: Form = {
   node: '',
@@ -61,7 +63,17 @@ const EMPTY: Form = {
   dns: '',
   sshPort: '22',
   nesting: true,
+  rootPassword: '',
+  autoApprove: true,
 };
+
+/** Password acak 16 karakter (huruf dan angka, tanpa karakter yang mudah tertukar). */
+function randomPassword(): string {
+  const chars = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const buf = new Uint32Array(16);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, (n) => chars[n % chars.length]).join('');
+}
 
 const tplKeys = (n: NodeOption | undefined) => [
   ...(n?.present ?? []).map((p) => ({
@@ -155,6 +167,8 @@ export function ProxmoxCreateCt({
             ...(form.dns.trim() ? { dns: form.dns.trim() } : {}),
             sshPort: Number(form.sshPort) || 22,
             nesting: form.nesting,
+            autoApproveHostKey: form.autoApprove,
+            ...(form.rootPassword ? { rootPassword: form.rootPassword } : {}),
           },
         },
       ),
@@ -168,7 +182,9 @@ export function ProxmoxCreateCt({
     onClose();
   };
 
+  const pwOk = form.rootPassword === '' || /^[\x21-\x7E]{8,128}$/.test(form.rootPassword);
   const valid =
+    pwOk &&
     !!node?.online &&
     !!template &&
     (!template.download || !!form.tplStorage) &&
@@ -213,19 +229,19 @@ export function ProxmoxCreateCt({
               toast.show(
                 j.status === 'succeeded' ? 'success' : 'error',
                 j.status === 'succeeded'
-                  ? 'CT selesai dibuat. Setujui host key-nya di Kelola VM.'
+                  ? 'CT selesai dibuat dan sudah terhubung ke panel (bila opsi hubungkan otomatis aktif).'
                   : 'Pembuatan CT gagal. Baca log untuk penyebab dan langkah berikutnya.',
               )
             }
           />
           <p className="text-sm text-slate-600">
-            Setelah selesai, buka{' '}
+            CT terdaftar di panel dengan login root memakai kunci SSH khusus panel. Bila opsi
+            hubungkan otomatis aktif, CT langsung online dan bisa dibuka terminalnya dari panel.
+            Untuk memberikannya ke client, buka{' '}
             <Link className="font-medium text-info underline" to="/admin/vms" onClick={close}>
               Admin &gt; Kelola VM
             </Link>
-            , pindai dan setujui host key CT, lalu hubungkan ke client. CT otomatis terdaftar di
-            panel dengan login root memakai kunci SSH khusus panel. Panel tidak pernah menghapus apa
-            pun di Proxmox.
+            . Menghapus CT dilakukan lewat Proxmox; panel tidak pernah menghapus apa pun.
           </p>
         </div>
       ) : options.isLoading ? (
@@ -488,6 +504,44 @@ pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM`}</pr
               hint="Bawaan 22."
             />
           </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+            <Input
+              label="Password root (opsional)"
+              value={form.rootPassword}
+              onChange={(e) => set('rootPassword', e.target.value.replace(/\s/g, ''))}
+              hint="Untuk login lewat konsol Proxmox. Tidak disimpan panel, jadi catat sekarang. Kosongkan bila cukup lewat panel (kunci SSH)."
+              error={!pwOk ? 'Minimal 8 karakter, tanpa spasi.' : undefined}
+              autoComplete="new-password"
+              spellCheck={false}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="sm:mt-7"
+              onClick={() => set('rootPassword', randomPassword())}
+            >
+              Buat acak
+            </Button>
+          </div>
+
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={form.autoApprove}
+              onChange={(e) => set('autoApprove', e.target.checked)}
+            />
+            <span>
+              Hubungkan ke panel otomatis (setujui host key dan uji login).
+              <span className="block text-xs text-slate-500">
+                Panel membaca host key langsung dari CT yang baru dibuat, lalu CT langsung bisa
+                dikelola dari panel tanpa langkah manual. Matikan bila ingin memeriksa fingerprint
+                sendiri.
+              </span>
+            </span>
+          </label>
 
           <label className="flex items-start gap-2 text-sm">
             <input

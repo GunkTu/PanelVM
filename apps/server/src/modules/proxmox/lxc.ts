@@ -4,7 +4,7 @@ import { AppError } from '../../errors.js';
 import { VM_MODULES, type VmRow } from '../../rbac/index.js';
 import { generateKeyPair, scanHostKey } from '../../ssh/connect.js';
 import type { JobControl } from '../jobs/service.js';
-import { vmKeyContext } from '../vms/service.js';
+import { testVm, vmKeyContext } from '../vms/service.js';
 import type { ProxmoxClient } from './api.js';
 import type { Inventory } from './inventory.js';
 import { bad, resolveNetwork, waitForTcp, waitTask } from './provision.js';
@@ -61,6 +61,22 @@ export const createCtBody = z.object({
   sshPort: z.number().int().min(1).max(65535).default(22),
   /** Izinkan nesting (perlu untuk Docker di dalam CT). */
   nesting: z.boolean().default(true),
+  /**
+   * Password root CT (opsional; untuk login konsol Proxmox). Hanya diteruskan ke Proxmox: tidak disimpan, tidak masuk
+   * log, audit, atau pesan galat. Tanpa ini, root hanya bisa masuk lewat kunci SSH panel.
+   */
+  rootPassword: z
+    .string()
+    .regex(
+      /^[\x21-\x7E]{8,128}$/,
+      'Password root 8-128 karakter tanpa spasi (huruf, angka, simbol).',
+    )
+    .optional(),
+  /**
+   * Setujui host key CT otomatis setelah dibuat: fingerprint dibaca langsung dari CT yang baru saja dibuat panel, lalu
+   * koneksi diuji dengan kunci panel. Dengan begitu CT langsung bisa dikelola dari panel.
+   */
+  autoApproveHostKey: z.boolean().default(true),
 });
 export type CreateCtInput = z.infer<typeof createCtBody>;
 
@@ -323,6 +339,7 @@ export async function provisionCt(d: ProvisionCtDeps): Promise<void> {
       // Kunci publik khusus panel; Proxmox menulisnya ke /root/.ssh/authorized_keys di dalam CT.
       'ssh-public-keys': vm.ssh_public_key.trim(),
       unprivileged: 1,
+      ...(input.rootPassword ? { password: input.rootPassword } : {}),
       features: input.nesting ? 'nesting=1' : 'nesting=0',
       onboot: 1,
       start: 0,
@@ -374,8 +391,42 @@ export async function provisionCt(d: ProvisionCtDeps): Promise<void> {
     step = 'membaca host key';
     log('[5/5] Membaca host key SSH...\n');
     const fingerprint = await scanHostKey(plan.host, input.sshPort, () => {});
+    log(`Host key CT: ${fingerprint}\n`);
+    if (!input.autoApproveHostKey) {
+      log(
+        `\nLangkah terakhir untuk Anda: buka Admin > Kelola VM, pilih "${input.name}", pindai host key lalu setujui bila fingerprint cocok, kemudian hubungkan ke client.\n`,
+      );
+      return;
+    }
+
+    step = 'menyetujui host key dan menguji koneksi';
     log(
-      `\nHost key CT: ${fingerprint}\nLangkah terakhir untuk Anda: buka Admin > Kelola VM, pilih "${input.name}", pindai host key lalu setujui bila fingerprint cocok, kemudian hubungkan ke client.\n`,
+      'Menyetujui host key (dibaca langsung dari CT yang baru dibuat) dan menguji login dengan kunci panel...\n',
+    );
+    ctx.db
+      .prepare(
+        'UPDATE vms SET host_key_fingerprint = ? WHERE id = ? AND host_key_fingerprint IS NULL',
+      )
+      .run(fingerprint, vm.id);
+    ctx.audit.record({
+      vmId: vm.id,
+      action: 'vm.host_key_approve',
+      target: input.name,
+      result: 'ok',
+      meta: { fingerprint, auto: true },
+    });
+    const fresh = ctx.db.prepare('SELECT * FROM vms WHERE id = ?').get(vm.id) as VmRow;
+    try {
+      await testVm(ctx, fresh, () => {});
+    } catch {
+      throw new AppError(
+        502,
+        'ssh_login_failed',
+        `CT menyala dan SSH menjawab, tetapi login root dengan kunci panel ditolak. Buka konsol CT di Proxmox dan periksa /root/.ssh/authorized_keys serta PermitRootLogin di /etc/ssh/sshd_config (harus prohibit-password atau yes), lalu klik Tes di Admin > Kelola VM.`,
+      );
+    }
+    log(
+      `\nCT terhubung ke panel dan berstatus online. Anda bisa langsung mengelolanya (terminal, file, dll.) dari panel. Untuk client: Admin > Kelola VM, pilih "${input.name}", lalu hubungkan ke client.\n`,
     );
   } catch (e) {
     const detail =
@@ -416,4 +467,3 @@ export function insertCtRow(ctx: Ctx, id: string, input: CreateCtInput, plan: Ct
     );
   return ctx.db.prepare('SELECT * FROM vms WHERE id = ?').get(id) as VmRow;
 }
-

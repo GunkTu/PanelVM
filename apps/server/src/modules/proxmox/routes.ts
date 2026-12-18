@@ -411,6 +411,8 @@ export function proxmoxRoutes(app: FastifyInstance, ctx: Ctx): void {
             node: plan.node.node,
             template: input.template.file,
             download: input.template.download,
+            hasRootPassword: !!input.rootPassword,
+            autoApproveHostKey: input.autoApproveHostKey,
             cores: input.cores,
             memoryMb: input.memoryMb,
             diskGb: input.diskGb,

@@ -161,7 +161,7 @@ Tahap ini untuk **VM (QEMU)**. Dukungan CT (LXC) direncanakan menyusul; alurnya 
 
 ## Membuat CT (container LXC) dari panel
 
-Tombol **Buat CT** (Admin > Proxmox) membuat container Debian/Ubuntu langsung dari panel, tanpa template buatan sendiri: panel memakai template resmi Proxmox (`debian-12-standard`, `ubuntu-24.04-standard`, dst.), mengunduhnya otomatis bila belum ada, membuat CT, menyalakannya, menunggu SSH, lalu mendaftarkannya ke panel dengan login `root` memakai kunci SSH khusus panel (tanpa password). Setelah itu cukup setujui host key di Kelola VM dan hubungkan ke client.
+Tombol **Buat CT** (Admin > Proxmox) membuat container Debian/Ubuntu langsung dari panel, tanpa template buatan sendiri: panel memakai template resmi Proxmox (`debian-12-standard`, `ubuntu-24.04-standard`, dst.), mengunduhnya otomatis bila belum ada, membuat CT, menyalakannya, menunggu SSH, lalu mendaftarkannya ke panel dengan login `root` memakai kunci SSH khusus panel (tanpa password). Secara bawaan panel juga menyetujui host key CT (dibaca langsung dari CT yang baru dibuat) dan menguji login dengan kunci panel, jadi CT langsung online dan bisa dikelola dari panel; matikan opsinya di wizard bila ingin memeriksa fingerprint sendiri. Password root bisa diisi saat membuat (opsional; hanya diteruskan ke Proxmox, tidak disimpan atau dicatat). Menghapus CT tetap lewat Proxmox.
 
 Hak tambahan untuk token (selain yang di atas):
 
