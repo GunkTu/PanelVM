@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkEnvVars,
+  detectNodeFramework,
+  detectPyFramework,
   installCommand,
   MODULE_RE,
+  nodePlan,
+  nodePreset,
   pythonPlan,
   scriptCommand,
   slugFromPath,
@@ -114,5 +118,78 @@ describe('slugFromPath', () => {
     expect(slugFromPath('/var/www/api_v2/')).toBe('api-v2');
     expect(slugFromPath('/var/www/123')).toBe('');
     expect(slugFromPath('/')).toBe('');
+  });
+});
+
+describe('preset framework Node', () => {
+  const info = {
+    scripts: ['dev', 'build', 'start'],
+    frameworks: [] as string[],
+    hasNodeModules: false,
+  };
+
+  it('React/Vue: install, build, pasang serve, sajikan folder hasil build', () => {
+    const s = nodePreset('vue', info);
+    expect(s).toMatchObject({ buildScript: 'build', spaDir: 'dist', installDeps: true });
+    const p = nodePlan({ pm: 'npm', hasLock: true, s, customCommand: '' });
+    expect(p.setup).toEqual(['npm ci', 'npm run build', 'npm install --no-save serve']);
+    expect(p.command).toBe('./node_modules/.bin/serve -s dist -l tcp://127.0.0.1:{PORT}');
+    for (const c of [...p.setup, p.command]) expect(ok(c), c).toBe(true);
+    expect(p.problem).toBeNull();
+  });
+
+  it('Create React App memakai folder build; folder tidak valid ditolak', () => {
+    const s = nodePreset('react', { ...info, frameworks: ['Create React App'] });
+    expect(s.spaDir).toBe('build');
+    expect(
+      nodePlan({ pm: 'npm', hasLock: false, s: { ...s, spaDir: '../etc' }, customCommand: '' })
+        .problem,
+    ).toMatch(/tidak valid/);
+  });
+
+  it('Express: tanpa build, jalankan script start', () => {
+    const s = nodePreset('express', { ...info, hasNodeModules: true });
+    expect(s).toMatchObject({
+      buildScript: '',
+      spaDir: '',
+      startScript: 'start',
+      installDeps: false,
+    });
+    const p = nodePlan({ pm: 'pnpm', hasLock: true, s, customCommand: '' });
+    expect(p.command).toBe('pnpm start');
+    expect(p.setup).toEqual([]);
+  });
+
+  it('deteksi dari hasil periksa folder', () => {
+    expect(detectNodeFramework(['Express'])).toBe('express');
+    expect(detectNodeFramework(['Vite', 'Vue.js'])).toBe('vue');
+    expect(detectNodeFramework(['Vite', 'React'])).toBe('react');
+    expect(detectNodeFramework(['Next.js', 'React'])).toBe('other');
+    expect(detectNodeFramework([])).toBeNull();
+    expect(detectPyFramework(['flask', 'gunicorn'])).toBe('flask');
+    expect(detectPyFramework(['django'])).toBe('django');
+    expect(detectPyFramework(['streamlit'])).toBeNull();
+  });
+});
+
+describe('Django', () => {
+  it('migrasi dan collectstatic ikut setup, setelah pip install', () => {
+    const p = pythonPlan({
+      way: 'gunicorn',
+      venv: true,
+      requirements: 'requirements.txt',
+      module: 'config.wsgi:application',
+      workers: 2,
+      customCommand: '',
+      django: { migrate: true, collectstatic: true },
+    });
+    expect(p.problem).toBeNull();
+    expect(p.setup).toEqual([
+      './venv/bin/pip install -r requirements.txt',
+      './venv/bin/pip install gunicorn',
+      './venv/bin/python manage.py migrate --noinput',
+      './venv/bin/python manage.py collectstatic --noinput',
+    ]);
+    for (const c of [...p.setup, p.command]) expect(ok(c), c).toBe(true);
   });
 });

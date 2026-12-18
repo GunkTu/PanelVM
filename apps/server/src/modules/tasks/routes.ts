@@ -839,6 +839,7 @@ echo "##dir"
 if [ -f package.json ]; then echo "##pkg"; head -c 65536 package.json; echo; echo "##endpkg"; fi
 for f in package-lock.json yarn.lock pnpm-lock.yaml; do [ -f "$f" ] && echo "lock=$f"; done
 for f in requirements.txt pyproject.toml Pipfile manage.py app.py main.py wsgi.py asgi.py server.js index.js; do [ -f "$f" ] && echo "file=$f"; done
+for f in */wsgi.py */asgi.py; do [ -f "$f" ] && echo "wsgi=$f"; done
 for d in venv .venv node_modules; do [ -d "$d" ] && echo "dir=$d"; done
 if [ -f requirements.txt ]; then echo "##req"; head -c 4096 requirements.txt; echo; echo "##endreq"; fi
 `;
@@ -854,6 +855,8 @@ const NODE_FRAMEWORKS: [string, string][] = [
   ['koa', 'Koa'],
   ['vite', 'Vite'],
   ['react-scripts', 'Create React App'],
+  ['react', 'React'],
+  ['vue', 'Vue.js'],
 ];
 const PY_FRAMEWORKS = ['django', 'flask', 'fastapi', 'gunicorn', 'uvicorn', 'streamlit'];
 
@@ -862,6 +865,7 @@ export function parseInspect(out: string) {
   const files = new Set<string>();
   const locks = new Set<string>();
   const dirs = new Set<string>();
+  const wsgi: string[] = [];
   let pkgText = '';
   let reqText = '';
   let section: 'pkg' | 'req' | null = null;
@@ -874,6 +878,7 @@ export function parseInspect(out: string) {
     else if (line.startsWith('lock=')) locks.add(line.slice(5));
     else if (line.startsWith('file=')) files.add(line.slice(5));
     else if (line.startsWith('dir=')) dirs.add(line.slice(4));
+    else if (line.startsWith('wsgi=')) wsgi.push(line.slice(5));
   }
 
   let node: {
@@ -928,6 +933,14 @@ export function parseInspect(out: string) {
     requirements: files.has('requirements.txt'),
     pyproject: files.has('pyproject.toml'),
     venv: dirs.has('venv') ? 'venv' : dirs.has('.venv') ? '.venv' : null,
+    /** Modul gunicorn hasil tebakan dari <paket>/wsgi.py, mis. config.wsgi:application (Django). */
+    wsgiModule: (() => {
+      const m = wsgi
+        .map((p) => /^([A-Za-z_][A-Za-z0-9_]*)\/wsgi\.py$/.exec(p)?.[1])
+        .find((x): x is string => !!x);
+      return m ? `${m}.wsgi:application` : null;
+    })(),
+    hasManage: files.has('manage.py'),
     entries: ['manage.py', 'main.py', 'app.py', 'wsgi.py', 'asgi.py'].filter((f) => files.has(f)),
     frameworks: PY_FRAMEWORKS.filter((f) => new RegExp(`^${f}(?![a-z0-9_-])`, 'm').test(req)),
   };

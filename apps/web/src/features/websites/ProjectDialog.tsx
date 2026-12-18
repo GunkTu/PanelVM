@@ -6,13 +6,20 @@ import { api } from '../../lib/api';
 import type { Job } from '../../lib/types';
 import {
   checkEnvVars,
+  detectNodeFramework,
+  detectPyFramework,
   installCommand,
   MODULE_RE,
+  NODE_PRESETS,
+  nodePlan,
+  nodePreset,
+  PY_PRESETS,
   pythonPlan,
-  scriptCommand,
   slugFromPath,
   type EnvVar,
+  type NodeFramework,
   type PackageManager,
+  type PyFramework,
   type PythonWay,
 } from './projectCommands';
 
@@ -38,6 +45,8 @@ interface Inspect {
     venv: string | null;
     entries: string[];
     frameworks: string[];
+    wsgiModule?: string | null;
+    hasManage?: boolean;
   };
 }
 
@@ -111,6 +120,12 @@ export function ProjectDialog({
   const [moduleName, setModuleName] = useState('app:app');
   const [workers, setWorkers] = useState('2');
 
+  // Preset framework
+  const [fw, setFw] = useState<NodeFramework | PyFramework | null>(null);
+  const [spaDir, setSpaDir] = useState('');
+  const [djMigrate, setDjMigrate] = useState(true);
+  const [djStatic, setDjStatic] = useState(false);
+
   // Variabel lingkungan
   const [envMode, setEnvMode] = useState<EnvMode>('none');
   const [vars, setVars] = useState<EnvVar[]>([{ key: '', value: '' }]);
@@ -118,6 +133,39 @@ export function ProjectDialog({
 
   const effectivePath = path || (name ? `/var/www/${name}` : '');
   const scripts = useMemo(() => Object.keys(info?.node?.scripts ?? {}), [info]);
+
+  /** Terapkan isian bawaan sebuah framework (dipanggil saat dipilih atau terdeteksi). */
+  const pick = (id: NodeFramework | PyFramework, r: Inspect | null) => {
+    setFw(id);
+    if (node) {
+      const s = nodePreset(id as NodeFramework, {
+        scripts: Object.keys(r?.node?.scripts ?? {}),
+        frameworks: r?.node?.frameworks ?? [],
+        hasNodeModules: !!r?.hasNodeModules,
+      });
+      setInstallDeps(s.installDeps);
+      setBuildScript(s.buildScript);
+      setStartMode(s.startMode);
+      if (id !== 'other' || !r?.node) setStartScript(s.startScript);
+      setSpaDir(s.spaDir);
+      return;
+    }
+    const entry = r?.python?.entries.find((e) => e === 'app.py' || e === 'main.py');
+    setVenv(true);
+    if (!requirements && r?.python?.requirements) setRequirements('requirements.txt');
+    if (id === 'django') {
+      setWay('gunicorn');
+      setModuleName(r?.python?.wsgiModule ?? 'config.wsgi:application');
+      setDjMigrate(true);
+      setDjStatic(false);
+    } else if (id === 'flask') {
+      setWay('gunicorn');
+      setModuleName(entry ? `${entry.replace('.py', '')}:app` : 'app:app');
+    } else if (id === 'fastapi') {
+      setWay('uvicorn');
+      setModuleName(entry ? `${entry.replace('.py', '')}:app` : 'main:app');
+    }
+  };
 
   const inspect = useMutation({
     mutationFn: () =>
@@ -145,6 +193,8 @@ export function ProjectDialog({
           const n = slugFromPath(`/${r.node.name.replace(/^@[^/]+\//, '')}`);
           if (n) setName(n);
         }
+        const d = detectNodeFramework(r.node.frameworks);
+        if (d) pick(d, r);
         toast.show(
           'success',
           `Terbaca: ${r.node.frameworks.join(', ') || 'proyek Node'}, package manager ${r.node.packageManager}.`,
@@ -158,6 +208,8 @@ export function ProjectDialog({
         else setWay('command');
         const main = r.python.entries.find((e) => e === 'app.py' || e === 'main.py');
         if (main) setModuleName(`${main.replace('.py', '')}:app`);
+        const d = detectPyFramework(fw);
+        if (d) pick(d, r);
         toast.show(
           'success',
           fw.length
@@ -179,12 +231,12 @@ export function ProjectDialog({
   // --- rencana perintah ---
   const plan = useMemo(() => {
     if (node) {
-      const setup: string[] = [];
-      if (installDeps) setup.push(installCommand(pm, !!info?.hasLockfile));
-      if (buildScript) setup.push(scriptCommand(pm, buildScript));
-      const command =
-        startMode === 'script' ? scriptCommand(pm, startScript || 'start') : customCmd.trim();
-      return { command, setup, problem: command ? null : 'Isi perintah menjalankan aplikasi.' };
+      return nodePlan({
+        pm,
+        hasLock: !!info?.hasLockfile,
+        s: { installDeps, buildScript, startMode, startScript, spaDir },
+        customCommand: customCmd,
+      });
     }
     return pythonPlan({
       way,
@@ -193,6 +245,7 @@ export function ProjectDialog({
       module: moduleName,
       workers: Number(workers),
       customCommand: customCmd,
+      ...(fw === 'django' ? { django: { migrate: djMigrate, collectstatic: djStatic } } : {}),
     });
   }, [
     node,
@@ -208,6 +261,10 @@ export function ProjectDialog({
     requirements,
     moduleName,
     workers,
+    spaDir,
+    fw,
+    djMigrate,
+    djStatic,
   ]);
 
   const env = checkEnvVars(envMode === 'vars' ? vars : []);
@@ -294,6 +351,63 @@ export function ProjectDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        <Section
+          title="Jenis aplikasi"
+          hint="Pilih framework: kolom di bawah terisi otomatis. Dengan Periksa folder, jenisnya terdeteksi sendiri."
+        >
+          <div className="grid gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Jenis aplikasi">
+            {(node ? NODE_PRESETS : PY_PRESETS).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={fw === p.id}
+                onClick={() => pick(p.id, info)}
+                className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+                  fw === p.id
+                    ? 'border-navy bg-navy/5 font-semibold text-navy'
+                    : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          {fw && (
+            <p className="text-xs text-slate-600">
+              {(node ? NODE_PRESETS : PY_PRESETS).find((p) => p.id === fw)?.hint}
+            </p>
+          )}
+          {node && spaDir && (
+            <Input
+              label="Folder hasil build"
+              hint="Vite/Vue CLI: dist. Create React App: build. Disajikan dengan 'serve' (dipasang di folder proyek)."
+              value={spaDir}
+              onChange={(e) => setSpaDir(e.target.value.trim())}
+            />
+          )}
+          {!node && fw === 'django' && (
+            <div className="flex flex-col gap-1.5 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={djMigrate}
+                  onChange={(e) => setDjMigrate(e.target.checked)}
+                />
+                Jalankan migrasi database (manage.py migrate)
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={djStatic}
+                  onChange={(e) => setDjStatic(e.target.checked)}
+                />
+                Kumpulkan file statis (collectstatic), aktifkan bila STATIC_ROOT sudah diatur
+              </label>
+            </div>
+          )}
+        </Section>
+
         <Section title="Sumber kode">
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2">
@@ -480,7 +594,13 @@ export function ProjectDialog({
                 />
               )}
             </div>
-            <fieldset className="flex flex-col gap-2">
+            {spaDir && (
+              <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
+                Situs statis: setelah build, folder <code>{spaDir}</code> langsung disajikan. Tidak
+                perlu perintah menjalankan.
+              </p>
+            )}
+            <fieldset hidden={!!spaDir} className="flex flex-col gap-2">
               <legend className="mb-1 text-sm font-medium text-slate-700">
                 Perintah menjalankan
               </legend>

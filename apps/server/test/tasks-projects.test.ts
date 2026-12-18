@@ -102,7 +102,7 @@ dir=node_modules
     expect(r.exists && r.node).toMatchObject({
       name: 'toko',
       packageManager: 'pnpm',
-      frameworks: ['Next.js'],
+      frameworks: ['Next.js', 'React'],
       suggestedScript: 'start',
       needsBuild: true,
     });
@@ -137,6 +137,23 @@ gunicorn>=21
       entries: ['manage.py', 'app.py'],
       frameworks: ['flask', 'gunicorn'],
     });
+  });
+
+  it('Vue/React (Vite) dikenali; Django: modul wsgi ditebak dari <paket>/wsgi.py', () => {
+    const vue = parseInspect(
+      '##dir\n##pkg\n{"name":"web","scripts":{"build":"vite build"},"dependencies":{"vue":"3"},"devDependencies":{"vite":"5"}}\n##endpkg\nlock=package-lock.json\n',
+    );
+    expect(vue.exists && vue.node?.frameworks).toEqual(['Vite', 'Vue.js']);
+    const dj = parseInspect(
+      '##dir\nfile=requirements.txt\nfile=manage.py\nwsgi=config/wsgi.py\nwsgi=../x/wsgi.py\n##req\nDjango==5.0\n##endreq\n',
+    );
+    expect(dj.exists && dj.python).toMatchObject({
+      wsgiModule: 'config.wsgi:application',
+      hasManage: true,
+      frameworks: ['django'],
+    });
+    const bad = parseInspect('##dir\nfile=app.py\nwsgi=a b/wsgi.py\n');
+    expect(bad.exists && bad.python?.wsgiModule).toBeNull();
   });
 
   it('folder tidak ada, atau tidak dikenali', () => {
