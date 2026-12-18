@@ -309,6 +309,29 @@ export function ProxmoxCreateCt({
                   </option>
                 ))}
               </select>
+              {(node?.templateStorages.length ?? 0) === 0 && (
+                <div
+                  role="alert"
+                  className="mt-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+                >
+                  Tidak ada storage template yang terlihat oleh panel di node {node?.node}. Penyebab
+                  paling umum:
+                  <ol className="mt-1 ml-4 list-decimal">
+                    <li>
+                      Storage <code>local</code> belum punya konten{' '}
+                      <strong>Container template</strong> (Datacenter &gt; Storage &gt; local &gt;
+                      Edit &gt; Content).
+                    </li>
+                    <li>
+                      Token panel belum diberi akses ke storage itu. Jalankan di shell Proxmox:
+                      <pre className="mt-1 overflow-x-auto rounded bg-white/70 p-2 whitespace-pre-wrap">{`pveum role modify PanelVM --privs "Datastore.AllocateTemplate" --append 1
+pveum acl modify /storage/local --users panel@pve --roles PanelVM
+pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM`}</pre>
+                    </li>
+                  </ol>
+                  Setelah itu tutup dan buka lagi wizard ini.
+                </div>
+              )}
               <p className="mt-1 text-xs text-slate-500">
                 Template diunduh sekali dari repositori resmi Proxmox (sekitar 100-200 MB) dan
                 dipakai ulang untuk CT berikutnya.
