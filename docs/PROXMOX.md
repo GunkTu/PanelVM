@@ -174,6 +174,6 @@ pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM
 
 - Storage `local` harus punya content type **Container template**, dan storage disk CT (mis. `local-lvm`) harus punya **Container**; keduanya diatur di Datacenter > Storage.
 - Pengunduhan template butuh node punya akses internet ke `download.proxmox.com`. Tanpa itu, unduh template manual dari Proxmox (CT Templates > Templates) lalu muat ulang pilihan di wizard.
-- CT dibuat **unprivileged** dengan nesting aktif (bisa dimatikan di wizard). Perangkat TUN (untuk Tailscale di dalam CT) harus diaktifkan manual di Proxmox.
+- CT dibuat **unprivileged** dengan nesting aktif (bisa dimatikan di wizard). Perangkat **TUN** (untuk Tailscale di dalam CT) diaktifkan otomatis lewat `dev0: /dev/net/tun,mode=0666` sebelum CT dinyalakan (opsi di wizard; butuh **Proxmox 8.1+**). Bila Proxmox menolak (versi lama atau hak kurang), CT tetap dibuat dan log memberi peringatan. Untuk CT yang sudah ada atau bila otomatis gagal, aktifkan manual di Shell node: `echo 'lxc.cgroup2.devices.allow: c 10:200 rwm' >> /etc/pve/lxc/<ID>.conf`, `echo 'lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' >> /etc/pve/lxc/<ID>.conf`, lalu `pct reboot <ID>`.
 - CT yang dibuat masuk pool `panel`, menyala otomatis saat Proxmox boot, dan tombol restart di panel bekerja untuknya. Panel tetap tidak pernah menghapus atau mematikan apa pun.
 - **[belum diuji di Proxmox nyata]**: diuji dengan Proxmox tiruan saja. Uji pertama dengan CT percobaan, dan baca log pembuatannya.

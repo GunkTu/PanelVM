@@ -150,8 +150,9 @@ export function RemotePage() {
                 <h2 className="text-lg font-semibold text-navy">Pasang Tailscale</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Tailscale dipasang dari repositori resmi. Butuh <code>curl</code> (menu Aplikasi,
-                  Alat dasar). Untuk CT (container), perangkat TUN harus diaktifkan dari Proxmox; di
-                  VM biasa langsung jalan.
+                  Alat dasar). Untuk CT (container): CT buatan panel sudah mengaktifkan TUN (Proxmox
+                  8.1+), CT lama harus diaktifkan manual (docs/PROXMOX.md); di VM biasa langsung
+                  jalan.
                 </p>
                 <Button
                   className="mt-4"

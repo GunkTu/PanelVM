@@ -59,6 +59,8 @@ export const createCtBody = z.object({
     .regex(/^[0-9. ,]*$/, 'DNS berisi IP dipisah spasi atau koma.')
     .optional(),
   sshPort: z.number().int().min(1).max(65535).default(22),
+  /** Aktifkan perangkat /dev/net/tun (perlu untuk Tailscale/VPN di dalam CT). Butuh Proxmox 8.1+. */
+  enableTun: z.boolean().default(true),
   /** Izinkan nesting (perlu untuk Docker di dalam CT). */
   nesting: z.boolean().default(true),
   /**
@@ -361,6 +363,22 @@ export async function provisionCt(d: ProvisionCtDeps): Promise<void> {
       meta: { template: input.template.file },
     });
     log('Container dibuat.\n');
+
+    if (input.enableTun) {
+      step = 'mengaktifkan perangkat TUN';
+      try {
+        // CT belum menyala, jadi perangkat langsung ada saat boot pertama.
+        await client.put(`/nodes/${target}/lxc/${vmid}/config`, {
+          dev0: '/dev/net/tun,mode=0666',
+        });
+        log('Perangkat TUN diaktifkan (siap untuk Tailscale/VPN).\n');
+      } catch (e) {
+        // Bukan kegagalan fatal: CT tetap jalan, hanya Tailscale yang butuh langkah manual.
+        log(
+          `PERINGATAN: perangkat TUN tidak bisa diaktifkan otomatis (${e instanceof AppError ? e.message.slice(0, 160) : 'gagal'}). Biasanya karena Proxmox lebih lama dari 8.1 atau hak token kurang. CT tetap dilanjutkan; bila nanti butuh Tailscale, aktifkan manual (lihat docs/PROXMOX.md).\n`,
+        );
+      }
+    }
 
     step = 'menyalakan container';
     log('[3/5] Menyalakan container...\n');

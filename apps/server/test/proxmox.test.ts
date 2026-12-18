@@ -83,6 +83,7 @@ describe('daftar panggilan yang diizinkan', () => {
     expect(isAllowedCall('POST', '/nodes/pve1/lxc')).toBe(true);
     expect(isAllowedCall('POST', '/nodes/pve1/aplinfo')).toBe(true);
     expect(isAllowedCall('POST', '/nodes/pve1/lxc/200/status/start')).toBe(true);
+    expect(isAllowedCall('PUT', '/nodes/pve1/lxc/200/config')).toBe(true); // hanya untuk TUN
     expect(isAllowedCall('GET', '/nodes/pve1/storage/local/content')).toBe(true);
     for (const [m, p] of [
       ['DELETE', '/nodes/pve1/qemu/100'],
@@ -90,7 +91,8 @@ describe('daftar panggilan yang diizinkan', () => {
       ['POST', '/nodes/pve1/lxc/100/status/stop'],
       ['POST', '/nodes/pve1/lxc/100/status/shutdown'],
       ['POST', '/nodes/pve1/lxc/100/migrate'],
-      ['PUT', '/nodes/pve1/lxc/100/config'],
+      ['PUT', '/nodes/pve1/lxc/100/resize'],
+      ['DELETE', '/nodes/pve1/lxc/100/config'],
       ['DELETE', '/nodes/pve1/aplinfo'],
       ['GET', '/nodes/pve1/storage/local/content/x'],
       ['GET', '/nodes/pve1/storage/../content'],

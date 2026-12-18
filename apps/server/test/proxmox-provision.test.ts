@@ -717,8 +717,11 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     const writes = fake.requests.filter((r) => r.method !== 'GET');
     expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([
       'POST /nodes/pve1/lxc',
+      'PUT /nodes/pve1/lxc/200/config', // perangkat TUN, sebelum CT dinyalakan
       'POST /nodes/pve1/lxc/200/status/start',
     ]);
+    expect(writes[1]!.form).toEqual({ dev0: '/dev/net/tun,mode=0666' });
+    expect(job.log).toContain('Perangkat TUN diaktifkan');
     const f = writes[0]!.form;
     expect(f).toMatchObject({
       vmid: '200',
@@ -798,6 +801,30 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     ).toEqual({ f: null, s: 'unknown' });
   });
 
+  it('TUN: bisa dimatikan; bila Proxmox menolak, CT tetap jadi dengan peringatan', async () => {
+    reset();
+    const off = await finish(await create({ enableTun: false }));
+    expect(off.job.status, off.job.log).toBe('succeeded');
+    expect(fake.requests.some((r) => r.method === 'PUT')).toBe(false);
+
+    reset();
+    const denied = await startFakePve(tls, { forbidConfig: 'VM.Config.Options' });
+    const r = await call(app, admin, 'POST', '/api/admin/proxmox', {
+      name: 'Tanpa hak',
+      endpoints: [{ url: denied.url, fingerprint: tls.fingerprint }],
+      tokenId: PVE_TOKEN_ID,
+      tokenSecret: PVE_SECRET,
+    });
+    const res = await call(app, admin, 'POST', `/api/admin/proxmox/${r.json().id}/cts`, base());
+    const { job } = await finish(res);
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toContain('PERINGATAN: perangkat TUN tidak bisa diaktifkan otomatis');
+    expect(
+      denied.requests.some((q) => q.method === 'POST' && q.path.endsWith('/status/start')),
+    ).toBe(true);
+    await denied.close();
+  });
+
   it('template belum ada: diunduh dulu (pveam), baru CT dibuat', async () => {
     reset();
     const res = await create({
@@ -816,6 +843,7 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([
       'POST /nodes/pve1/aplinfo',
       'POST /nodes/pve1/lxc',
+      'PUT /nodes/pve1/lxc/200/config',
       'POST /nodes/pve1/lxc/200/status/start',
     ]);
     expect(writes[0]!.form).toEqual({

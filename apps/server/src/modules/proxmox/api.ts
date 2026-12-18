@@ -51,6 +51,8 @@ export const ALLOWED_CALLS: readonly { method: HttpMethod; path: RegExp }[] = [
   // Unduh template CT resmi (pveam download) ke storage template.
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/aplinfo$`) },
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc$`) },
+  // Hanya dipakai panel untuk mengaktifkan perangkat TUN pada CT yang baru dibuat (sebelum dinyalakan).
+  { method: 'PUT', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/config$`) },
   { method: 'GET', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/current$`) },
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/start$`) },
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/reboot$`) },

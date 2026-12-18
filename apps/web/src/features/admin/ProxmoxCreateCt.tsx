@@ -44,6 +44,7 @@ interface Form {
   dns: string;
   sshPort: string;
   nesting: boolean;
+  tun: boolean;
   rootPassword: string;
   autoApprove: boolean;
 }
@@ -63,6 +64,7 @@ const EMPTY: Form = {
   dns: '',
   sshPort: '22',
   nesting: true,
+  tun: true,
   rootPassword: '',
   autoApprove: true,
 };
@@ -167,6 +169,7 @@ export function ProxmoxCreateCt({
             ...(form.dns.trim() ? { dns: form.dns.trim() } : {}),
             sshPort: Number(form.sshPort) || 22,
             nesting: form.nesting,
+            enableTun: form.tun,
             autoApproveHostKey: form.autoApprove,
             ...(form.rootPassword ? { rootPassword: form.rootPassword } : {}),
           },
@@ -547,14 +550,29 @@ pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM`}</pr
             <input
               type="checkbox"
               className="mt-1"
+              checked={form.tun}
+              onChange={(e) => set('tun', e.target.checked)}
+            />
+            <span>
+              Aktifkan perangkat TUN (untuk Tailscale/VPN di dalam CT).
+              <span className="block text-xs text-slate-500">
+                Butuh Proxmox 8.1 atau lebih baru. Bila ditolak Proxmox, CT tetap dibuat dan log
+                menampilkan peringatan.
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
               checked={form.nesting}
               onChange={(e) => set('nesting', e.target.checked)}
             />
             <span>
               Izinkan nesting (perlu bila client ingin menjalankan Docker di dalam CT).
               <span className="block text-xs text-slate-500">
-                CT dibuat unprivileged (lebih aman). Perangkat TUN (mis. Tailscale) harus diaktifkan
-                manual di Proxmox.
+                CT dibuat unprivileged (lebih aman).
               </span>
             </span>
           </label>

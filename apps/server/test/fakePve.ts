@@ -260,6 +260,12 @@ export async function startFakePve(
         created.set(Number(f.newid), { node: target, name: f.name ?? '' });
         return send(200, upid(m[1]!, 'qmclone', Number(m[2])));
       }
+      if (
+        req.method === 'PUT' &&
+        /^\/nodes\/pve[12]\/lxc\/\d+\/config$/.test(path) &&
+        !opts.forbidConfig
+      )
+        return send(200, null);
       if (opts.forbidConfig && req.method === 'PUT' && path.endsWith('/config'))
         return send(
           403,
