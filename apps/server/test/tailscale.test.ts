@@ -86,10 +86,26 @@ describe('rencana pemasangan', () => {
 const execLog: { command: string; stdin: string }[] = [];
 let installed = true;
 let statusOut = running;
+let daemonOff = false;
+let tunExists = true;
+let upExit = 0;
 const fake = await startFakeSsh({
   execLog,
-  execExit: (c) => (/command -v tailscale/.test(c) && !installed ? 1 : 0),
-  execOut: (c) => (/'tailscale' 'status' '--json'/.test(c) ? statusOut : ''),
+  execExit: (c) => {
+    if (/command -v tailscale/.test(c)) return installed ? 0 : 1;
+    if (/'tailscale' 'status' '--json'/.test(c)) return daemonOff ? 1 : 0;
+    if (/'test' '-c' '\/dev\/net\/tun'/.test(c)) return tunExists ? 0 : 1;
+    if (/'tailscale' 'up'/.test(c)) return upExit;
+    return 0;
+  },
+  execOut: (c) =>
+    /'tailscale' 'status' '--json'/.test(c)
+      ? daemonOff
+        ? ''
+        : statusOut
+      : /journalctl/.test(c)
+        ? 'tailscaled: wgengine.NewUserspaceEngine(tun "tailscale0") failed'
+        : '',
 });
 const built = await makeApp();
 const { app, ctx: appCtx } = built;
@@ -180,6 +196,38 @@ describe('API Tailscale', () => {
         bad,
       ).toBe(400);
     }
+  });
+
+  it('layanan mati tanpa /dev/net/tun (CT): status memberi tahu TUN hilang dan connect menjelaskan langkahnya', async () => {
+    daemonOff = true;
+    tunExists = false;
+    const st = (await call(app, owner, 'GET', url())).json();
+    expect(st).toMatchObject({ state: 'daemon_off', tun: false });
+    expect(st.reason).toContain('tailscale0');
+    const r = await call(app, owner, 'POST', url('/connect'), {});
+    expect(r.statusCode).toBe(422);
+    expect(r.json().error).toBe('tailscale_daemon_off');
+    expect(r.json().message).toContain('/dev/net/tun');
+    expect(r.json().message).toContain('Proxmox');
+    daemonOff = false;
+    tunExists = true;
+  });
+
+  it('layanan mati padahal TUN ada: pesan memuat log terakhir; up yang gagal dilaporkan', async () => {
+    daemonOff = true;
+    const r = await call(app, owner, 'POST', url('/connect'), {});
+    expect(r.statusCode).toBe(422);
+    expect(r.json().message).toContain('Log terakhir');
+    daemonOff = false;
+    statusOut = JSON.stringify({ BackendState: 'Stopped' });
+    upExit = 1;
+    const f = await call(app, owner, 'POST', url('/connect'), {});
+    expect(f.statusCode).toBe(422);
+    expect(f.json().error).toBe('tailscale_failed');
+    upExit = 124;
+    expect((await call(app, owner, 'POST', url('/connect'), {})).statusCode).toBe(200);
+    upExit = 0;
+    statusOut = running;
   });
 
   it('connect sebelum terpasang dijelaskan', async () => {

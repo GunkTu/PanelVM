@@ -23,6 +23,19 @@ export interface TailscaleStatus {
   hostname: string | null;
   tailnet: string | null;
   authUrl: string | null;
+  /** Hanya saat daemon_off: apakah /dev/net/tun ada di VM (false pada CT yang belum mengaktifkan TUN). */
+  tun?: boolean;
+  /** Hanya saat daemon_off: beberapa baris log terakhir tailscaled untuk membantu diagnosis. */
+  reason?: string | null;
+}
+
+/** Bersihkan keluaran log untuk ditampilkan: tanpa karakter kontrol, dibatasi panjangnya. */
+export function cleanLog(raw: string, max = 500): string | null {
+  const t = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .trim();
+  return t ? t.slice(-max) : null;
 }
 
 /** Uraikan keluaran `tailscale status --json` dengan toleran terhadap field yang hilang. */
@@ -106,7 +119,18 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
         authUrl: null,
       };
     const r = await run(vm, lease, ['tailscale', 'status', '--json']);
-    if (r.code !== 0 && !r.stdout.trim().startsWith('{'))
+    if (r.code !== 0 && !r.stdout.trim().startsWith('{')) {
+      const tun = (await run(vm, lease, ['test', '-c', '/dev/net/tun'])).code === 0;
+      const log = await run(vm, lease, [
+        'journalctl',
+        '-u',
+        'tailscaled',
+        '-n',
+        '6',
+        '--no-pager',
+        '-o',
+        'cat',
+      ]);
       return {
         installed: true,
         state: 'daemon_off',
@@ -114,9 +138,22 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
         hostname: null,
         tailnet: null,
         authUrl: null,
+        tun,
+        reason: log.code === 0 ? cleanLog(log.stdout) : null,
       };
+    }
     return { installed: true, ...parseStatus(r.stdout) };
   }
+
+  /** Galat jelas saat tailscaled tidak mau jalan: sebut penyebab paling umum (TUN di CT) dan langkah berikutnya. */
+  const daemonError = (st: TailscaleStatus): AppError =>
+    new AppError(
+      422,
+      'tailscale_daemon_off',
+      st.tun === false
+        ? 'Layanan Tailscale tidak bisa jalan karena perangkat TUN (/dev/net/tun) tidak ada di VM ini. Ini umum di CT (container) yang belum mengaktifkan TUN. Minta admin mengaktifkannya untuk CT ini di Proxmox (lihat panduan di halaman ini), restart CT, lalu klik Hubungkan lagi.'
+        : `Layanan Tailscale (tailscaled) tidak bisa dijalankan di VM ini.${st.reason ? ` Log terakhir: ${st.reason.replace(/\s+/g, ' ').slice(-200)}` : ''} Coba klik Hubungkan lagi; bila tetap gagal, buka Terminal dan jalankan "systemctl status tailscaled" atau hubungi admin.`,
+    );
 
   app.get(
     '/api/vms/:vmId/tailscale',
@@ -163,8 +200,15 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
             'Tailscale belum terpasang di VM ini. Klik "Pasang Tailscale" dulu.',
           );
         await run(vm, lease, ['systemctl', 'enable', '--now', 'tailscaled']);
-        if (cur.state !== 'running')
-          await run(
+        // tailscaled butuh sesaat untuk siap; beri 2 kali kesempatan sebelum menyimpulkan layanan gagal jalan.
+        let now = await readStatus(vm, lease);
+        for (let i = 0; i < 2 && now.state === 'daemon_off'; i++) {
+          await run(vm, lease, ['sleep', '2']);
+          now = await readStatus(vm, lease);
+        }
+        if (now.state === 'daemon_off') throw daemonError(now);
+        if (now.state !== 'running') {
+          const up = await run(
             vm,
             lease,
             [
@@ -179,6 +223,14 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
             ],
             25_000,
           );
+          // 124 = batas waktu `timeout` (normal: `up` menunggu login). Selain itu berarti benar-benar gagal.
+          if (up.code !== 0 && up.code !== 124)
+            throw new AppError(
+              422,
+              'tailscale_failed',
+              `Tailscale gagal dihubungkan: ${cleanLog(up.stderr || up.stdout, 200) ?? 'tanpa pesan'}. Coba lagi; bila terus gagal, periksa koneksi internet VM atau hubungi admin.`,
+            );
+        }
         return readStatus(vm, lease);
       });
       rec(req, vm, userId, 'connect');

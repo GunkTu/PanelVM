@@ -27,6 +27,8 @@ interface Status {
   tailnet: string | null;
   authUrl: string | null;
   sshUser: string;
+  tun?: boolean;
+  reason?: string | null;
 }
 
 const STATE: Record<Status['state'], { label: string; tone: BadgeTone }> = {
@@ -85,6 +87,12 @@ export function RemotePage() {
       set(s);
       if (s.state === 'needs_login')
         toast.show('info', 'Buka tautan login di bawah dan masuk dengan akun Tailscale Anda.');
+      else if (s.state === 'running') toast.show('success', 'VM tersambung ke Tailscale.');
+      else
+        toast.show(
+          'warning',
+          'Perintah sudah dijalankan tetapi VM belum tersambung. Klik Hubungkan sekali lagi atau periksa status di halaman ini.',
+        );
     },
     onError: onErr,
   });
@@ -269,6 +277,48 @@ export function RemotePage() {
                       Klik Hubungkan. Anda diminta login dengan akun Tailscale; kunci atau token
                       tidak pernah lewat panel.
                     </p>
+                    {s.state === 'daemon_off' && (
+                      <div
+                        role="alert"
+                        className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+                      >
+                        {s.tun === false ? (
+                          <>
+                            <p className="font-medium">Perangkat TUN tidak ditemukan di VM ini.</p>
+                            <p className="mt-1">
+                              Tailscale butuh <code>/dev/net/tun</code>. Di CT (container) Proxmox
+                              ini harus diaktifkan dulu oleh admin (VM biasa tidak perlu). Di shell
+                              node Proxmox, ganti <code>&lt;ID&gt;</code> dengan nomor CT:
+                            </p>
+                            <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 select-all">
+                              {`echo 'lxc.cgroup2.devices.allow: c 10:200 rwm' >> /etc/pve/lxc/<ID>.conf
+echo 'lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' >> /etc/pve/lxc/<ID>.conf
+pct reboot <ID>`}
+                            </pre>
+                            <p className="mt-2">
+                              Setelah CT menyala lagi, klik Hubungkan. CT yang dibuat lewat panel
+                              sudah otomatis punya TUN.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="font-medium">
+                              Layanan tailscaled belum jalan, padahal TUN sudah ada.
+                            </p>
+                            <p className="mt-1">
+                              Klik Hubungkan agar panel mencoba menyalakannya. Bila gagal, pesan
+                              penyebabnya akan tampil. Anda juga bisa mengecek lewat Terminal:{' '}
+                              <code>systemctl status tailscaled</code>.
+                            </p>
+                          </>
+                        )}
+                        {s.reason && (
+                          <pre className="mt-2 overflow-x-auto rounded-lg bg-white/70 p-2 text-xs whitespace-pre-wrap">
+                            {s.reason}
+                          </pre>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
 
