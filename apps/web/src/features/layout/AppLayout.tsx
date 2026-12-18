@@ -26,6 +26,7 @@ import {
   SquareTerminal,
   UserRound,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ import { formatTime } from '../../lib/format';
 import type { NotificationItem, Vm } from '../../lib/types';
 import { useMe } from '../auth/AuthContext';
 import { AnnouncementGate } from '../announcements/AnnouncementGate';
+import { BillingBanner } from '../billing/BillingBanner';
 import { RestartVmButton } from './RestartVmButton';
 
 const statusTone: Record<Vm['status'], BadgeTone> = {
@@ -75,6 +77,8 @@ const ADMIN_TITLES: Record<string, string> = {
   '/admin/vms': 'Kelola VM',
   '/admin/users': 'Kelola Pengguna',
   '/account': 'Akun Saya',
+  '/billing': 'Langganan',
+  '/admin/billing': 'Sewa & Tagihan',
   '/admin/announcements': 'Pengumuman',
   '/admin/maintenance': 'Mode Maintenance',
   '/admin/audit': 'Audit Log',
@@ -286,6 +290,7 @@ export function AppLayout() {
       ? [
           { to: '/admin/vms', label: 'Kelola VM', icon: Server },
           { to: '/admin/users', label: 'Kelola Pengguna', icon: Users },
+          { to: '/admin/billing', label: 'Sewa & Tagihan', icon: Wallet },
           { to: '/admin/previews', label: 'Preview Live', icon: Radio },
           { to: '/admin/proxmox', label: 'Proxmox', icon: Cloud },
           { to: '/admin/announcements', label: 'Pengumuman', icon: Megaphone },
@@ -364,7 +369,12 @@ export function AppLayout() {
           <NavGroup title="Admin" items={adminItems} onNavigate={closeMenu} />
           <NavGroup
             title="Akun"
-            items={[{ to: '/account', label: 'Akun Saya', icon: UserRound }]}
+            items={[
+              { to: '/account', label: 'Akun Saya', icon: UserRound },
+              ...(user.role === 'client'
+                ? [{ to: '/billing', label: 'Langganan', icon: Wallet }]
+                : []),
+            ]}
             onNavigate={closeMenu}
           />
         </nav>
@@ -434,6 +444,7 @@ export function AppLayout() {
             <Notifications />
           </div>
         </header>
+        {user.role === 'client' && <BillingBanner />}
         <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
           <div key={location.pathname} className="animate-fade-in">
             <Outlet />

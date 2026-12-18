@@ -34,6 +34,8 @@ import { cacheControlFor, isSpaRoute } from './spa.js';
 import { phpMyAdminRoutes } from './modules/phpmyadmin/routes.js';
 import { tailscaleRoutes } from './modules/tailscale/routes.js';
 import { announcementRoutes } from './modules/announcements/routes.js';
+import { billingRoutes } from './modules/billing/routes.js';
+import { sweepBilling } from './modules/billing/service.js';
 import { taskRoutes } from './modules/tasks/routes.js';
 import { siteDbRoutes } from './modules/sites/dbsetup.js';
 import { siteRoutes } from './modules/sites/routes.js';
@@ -198,6 +200,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   siteDbRoutes(app, ctx);
   taskRoutes(app, ctx);
   announcementRoutes(app, ctx);
+  billingRoutes(app, ctx);
   tailscaleRoutes(app, ctx);
   phpMyAdminRoutes(app, ctx);
   previewRoutes(app, ctx);
@@ -233,9 +236,16 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   retention();
   const retentionTimer = setInterval(retention, 24 * 60 * 60 * 1000);
   retentionTimer.unref();
+  // Notifikasi masa sewa (hampir habis / habis): cek tiap jam, tiap tahap hanya dikirim sekali.
+  const billingTimer = setInterval(() => sweepBilling(ctx), 60 * 60 * 1000);
+  billingTimer.unref();
+  const billingFirst = setTimeout(() => sweepBilling(ctx), 30_000);
+  billingFirst.unref();
   app.addHook('onClose', async () => {
     clearInterval(purge);
     clearInterval(retentionTimer);
+    clearInterval(billingTimer);
+    clearTimeout(billingFirst);
     ctx.watcher.stop();
     ctx.sampler.stop();
     ctx.statsCollector.stop();

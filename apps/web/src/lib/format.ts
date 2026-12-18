@@ -32,3 +32,21 @@ export const joinPath = (dir: string, name: string): string =>
   dir === '/' ? `/${name}` : `${dir}/${name}`;
 export const parentPath = (p: string): string =>
   p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/';
+
+/** Rupiah tanpa desimal, mis. "Rp 75.000". */
+export const formatRupiah = (n: number): string =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(n);
+
+/** Tanggal saja (tanpa jam), mis. "15 Jan 2026". `utc` untuk tanggal yang disimpan sebagai tengah malam UTC. */
+export const formatDate = (ms: number, utc = false): string =>
+  new Intl.DateTimeFormat('id-ID', {
+    dateStyle: 'medium',
+    ...(utc ? { timeZone: 'UTC' } : {}),
+  }).format(ms);
+
+/** Nilai untuk <input type="date"> (TTTT-BB-HH, UTC). */
+export const toDateInput = (ms: number): string => new Date(ms).toISOString().slice(0, 10);

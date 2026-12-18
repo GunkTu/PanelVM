@@ -9,6 +9,7 @@ import { rateLimit } from '../../ratelimit.js';
 import { assertVmAccess, type VmRow } from '../../rbac/index.js';
 import { DOMAIN_RE } from '../sites/nginx.js';
 import { classifyForwardError } from '../../ssh/pool.js';
+import { previewDeadline } from '../billing/service.js';
 import { notify } from '../notifications/service.js';
 import { sshTargetFor } from '../vms/service.js';
 import { aliasError, MAX_PREVIEW_PASSWORD, MIN_PREVIEW_PASSWORD } from './access.js';
@@ -124,6 +125,18 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
     return p;
   };
 
+  const vmOwnerId = (vmId: string): string | null =>
+    (
+      db.prepare('SELECT user_id FROM vm_access WHERE vm_id = ?').get(vmId) as
+        { user_id: string } | undefined
+    )?.user_id ?? null;
+  const rentalEnded = () =>
+    new AppError(
+      403,
+      'rental_ended',
+      'Masa sewa Anda sudah berakhir, jadi preview web tidak bisa dibuat atau diperpanjang. Hubungi admin untuk memperpanjang sewa.',
+    );
+
   const requireEnabled = () => {
     if (!previews.enabled) {
       throw new AppError(
@@ -142,10 +155,15 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
         'SELECT * FROM previews WHERE vm_id = ? AND expires_at > ? AND purpose IS NULL ORDER BY created_at DESC',
       )
       .all(vm.id, Date.now()) as PreviewRow[];
+    const ownerId = vmOwnerId(vm.id);
+    const rentalUntil = ownerId ? previewDeadline(db, ownerId) : null;
     return {
       enabled: true,
       maxPerVm: MAX_PREVIEWS_PER_VM,
       maxTtlHours: MAX_TTL_HOURS,
+      // Batas akhir preview menurut masa sewa pemilik VM (null = tidak dibatasi).
+      rentalUntil: rentalUntil,
+      rentalEnded: rentalUntil !== null && rentalUntil <= Date.now(),
       baseDomain: ctx.env.PREVIEW_BASE_DOMAIN ?? null,
       items: rows.map(toPublic),
     };
@@ -173,6 +191,9 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       }
       const now = Date.now();
+      // Preview mengikuti masa sewa: tidak bisa dibuat setelah sewa (plus bulan tambahan dari admin) berakhir.
+      const deadline = previewDeadline(db, user.id);
+      if (deadline !== null && deadline <= now) throw rentalEnded();
       const active = db
         .prepare('SELECT port FROM previews WHERE vm_id = ? AND expires_at > ? AND purpose IS NULL')
         .all(vm.id, now) as { port: number }[];
@@ -215,7 +236,7 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
           body.access,
           passwordHash,
           now,
-          now + body.ttlHours * 3_600_000,
+          Math.min(now + body.ttlHours * 3_600_000, deadline ?? Number.MAX_SAFE_INTEGER),
         );
       } catch (e) {
         if (String(e).includes('UNIQUE'))
@@ -280,7 +301,12 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       }
       // Memperpanjang tidak pernah memperpendek masa berlaku yang sudah lebih lama (mis. diatur admin).
-      const expires = Math.max(current.expires_at, Date.now() + hours * 3_600_000);
+      const deadline = previewDeadline(db, current.user_id);
+      if (deadline !== null && deadline <= Date.now()) throw rentalEnded();
+      const expires = Math.max(
+        current.expires_at,
+        Math.min(Date.now() + hours * 3_600_000, deadline ?? Number.MAX_SAFE_INTEGER),
+      );
       db.prepare('UPDATE previews SET expires_at = ?, warned_at = NULL WHERE id = ?').run(
         expires,
         previewId,

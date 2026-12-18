@@ -13,7 +13,7 @@ import {
   useToast,
 } from '../../components';
 import { api } from '../../lib/api';
-import { formatRemaining, formatTime } from '../../lib/format';
+import { formatDate, formatRemaining, formatTime } from '../../lib/format';
 import type { Preview } from '../../lib/types';
 import { useMe } from '../auth/AuthContext';
 import { useVmId } from '../layout/useVmId';
@@ -23,6 +23,9 @@ interface PreviewList {
   maxPerVm: number;
   maxTtlHours?: number;
   baseDomain?: string | null;
+  /** Batas akhir preview menurut masa sewa; null = tidak terikat sewa. */
+  rentalUntil?: number | null;
+  rentalEnded?: boolean;
   items: Preview[];
 }
 
@@ -210,6 +213,16 @@ export function PreviewsPage() {
           )
         }
       />
+
+      {list.data?.enabled && list.data.rentalUntil != null && (
+        <p
+          className={`mb-4 rounded-xl border p-3 text-sm ${list.data.rentalEnded ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-sky-200 bg-sky-50 text-sky-900'}`}
+        >
+          {list.data.rentalEnded
+            ? 'Masa sewa sudah berakhir, jadi preview baru tidak bisa dibuat. Hubungi admin untuk memperpanjang.'
+            : `Preview mengikuti masa sewa: semua preview berhenti pada ${formatDate(list.data.rentalUntil)}. Perpanjang sewa lewat admin agar preview tetap aktif.`}
+        </p>
+      )}
 
       {list.data && !list.data.enabled && (
         <p

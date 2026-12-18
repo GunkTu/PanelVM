@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Ctx } from '../../context.js';
 import { parseModules, type VmRow } from '../../rbac/index.js';
+import { previewDeadline } from '../billing/service.js';
 import { notify } from '../notifications/service.js';
 import { accessKey, LABEL_RE, RateWindow } from './access.js';
 
@@ -213,6 +214,29 @@ export class PreviewManager {
     const now = Date.now();
     const all = db.prepare('SELECT * FROM previews').all() as PreviewRow[];
     for (const p of all) {
+      // Preview buatan pengguna berhenti saat masa sewa (plus bulan tambahan dari admin) berakhir.
+      // Preview permanen yang diatur admin per preview, dan preview sistem (phpMyAdmin), tidak ikut.
+      if (p.purpose === null && !isPermanent(p.expires_at)) {
+        const deadline = previewDeadline(db, p.user_id);
+        if (deadline !== null && deadline <= now) {
+          this.remove(p.id);
+          notify(
+            db,
+            p.user_id,
+            'preview_rental_ended',
+            'Preview dihentikan',
+            `Preview untuk port ${p.port}${p.label ? ` (${p.label})` : ''} dihentikan karena masa sewa berakhir. Hubungi admin untuk memperpanjang sewa.`,
+          );
+          audit.record({
+            userId: p.user_id,
+            vmId: p.vm_id,
+            action: 'preview.rental_end',
+            target: `port:${p.port}`,
+            result: 'ok',
+          });
+          continue;
+        }
+      }
       const v = this.validate(p);
       if ('reason' in v) {
         this.remove(p.id);

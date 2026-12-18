@@ -3,6 +3,8 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AccountPage } from './features/account/AccountPage';
 import { AdminAnnouncementsPage } from './features/admin/AdminAnnouncementsPage';
 import { AdminAuditPage } from './features/admin/AdminAuditPage';
+import { AdminBillingPage } from './features/admin/AdminBillingPage';
+import { BillingPage } from './features/billing/BillingPage';
 import { AdminMaintenancePage } from './features/admin/AdminMaintenancePage';
 import { AdminPreviewsPage } from './features/admin/AdminPreviewsPage';
 import { AdminProxmoxPage } from './features/admin/AdminProxmoxPage';
@@ -56,6 +58,15 @@ export function App() {
           <Route path="/vms" element={<VmListPage />} />
           <Route path="/vms/:vmId" element={<OverviewPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/billing" element={<BillingPage />} />
+          <Route
+            path="/admin/billing"
+            element={
+              <RequireAuth admin>
+                <AdminBillingPage />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/vms/:vmId/terminal"
             element={
