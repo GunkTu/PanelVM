@@ -11,6 +11,7 @@ interface Link {
   connection_id: string;
   node: string;
   vmid: number;
+  kind: 'qemu' | 'lxc';
 }
 
 const params = z.object({ vmId: z.string().uuid() });
@@ -25,7 +26,7 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   const linkOf = (vmId: string): { link: Link; conn: ConnRow } | null => {
     const link = db
-      .prepare('SELECT connection_id, node, vmid FROM vm_proxmox WHERE vm_id = ?')
+      .prepare('SELECT connection_id, node, vmid, kind FROM vm_proxmox WHERE vm_id = ?')
       .get(vmId) as Link | undefined;
     if (!link) return null;
     const conn = db
@@ -41,7 +42,7 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (!found) return { available: false, status: null };
     try {
       const s = await clientFor(ctx, found.conn).get<{ status?: string }>(
-        `/nodes/${found.link.node}/qemu/${found.link.vmid}/status/current`,
+        `/nodes/${found.link.node}/${found.link.kind}/${found.link.vmid}/status/current`,
       );
       return { available: true, status: s.status === 'running' ? 'running' : 'stopped' };
     } catch {
@@ -66,7 +67,9 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
       }
       const client = clientFor(ctx, found.conn);
       try {
-        await client.post(`/nodes/${found.link.node}/qemu/${found.link.vmid}/status/reboot`);
+        await client.post(
+          `/nodes/${found.link.node}/${found.link.kind}/${found.link.vmid}/status/reboot`,
+        );
       } catch (e) {
         audit.record({
           userId: user.id,

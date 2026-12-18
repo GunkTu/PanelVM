@@ -66,7 +66,7 @@ export interface Recorded {
 }
 
 export interface FakePveOptions {
-  /** Jenis tugas yang berakhir gagal, mis. 'qmclone' atau 'qmstart'. */
+  /** Jenis tugas yang berakhir gagal, mis. 'qmclone', 'qmstart', 'vzcreate', 'download'. */
   failTasks?: string[];
   /** PUT config ditolak 403 seperti Proxmox bila hak kurang; nilainya nama hak yang disebut di pesan. */
   forbidConfig?: string;
@@ -79,6 +79,8 @@ export interface FakePve {
   requests: Recorded[];
   /** VM yang dibuat lewat clone: vmid -> {node, name}. */
   created: Map<number, { node: string; name: string }>;
+  /** CT (LXC) yang dibuat: vmid -> form POST /lxc. */
+  cts: Map<number, Record<string, string>>;
   close: () => Promise<void>;
 }
 
@@ -100,6 +102,8 @@ export async function startFakePve(
 ): Promise<FakePve> {
   const requests: Recorded[] = [];
   const created = new Map<number, { node: string; name: string }>();
+  const cts = new Map<number, Record<string, string>>();
+  const downloaded = new Set<string>();
   const avail = opts.localLvmAvail ?? 50e9;
   const server = https.createServer(tls, (req, res) => {
     void (async () => {
@@ -155,6 +159,76 @@ export async function startFakePve(
           return send(200, { scsi0: 'local-lvm:base-9011-disk-0,size=3584M' });
         return send(404);
       }
+      if (/^\/nodes\/pve[12]\/storage$/.test(path) && u.searchParams.get('content') === 'vztmpl')
+        return send(200, [
+          {
+            storage: 'local',
+            type: 'dir',
+            avail: 80e9,
+            total: 100e9,
+            active: 1,
+            enabled: 1,
+            shared: 0,
+          },
+        ]);
+      if (/^\/nodes\/pve[12]\/storage$/.test(path) && u.searchParams.get('content') === 'rootdir')
+        return send(200, [
+          {
+            storage: 'local-lvm',
+            type: 'lvmthin',
+            avail,
+            total: 100e9,
+            active: 1,
+            enabled: 1,
+            shared: 0,
+          },
+        ]);
+      if (/^\/nodes\/pve[12]\/storage\/local\/content$/.test(path))
+        return send(200, [
+          { volid: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst', size: 130e6 },
+          { volid: 'local:vztmpl/alpine-3.19-default_20240207_amd64.tar.xz', size: 3e6 },
+          ...[...downloaded].map((file) => ({ volid: `local:vztmpl/${file}`, size: 140e6 })),
+        ]);
+      if (/^\/nodes\/pve[12]\/aplinfo$/.test(path) && req.method === 'GET')
+        return send(200, [
+          { template: 'debian-12-standard_12.7-1_amd64.tar.zst', type: 'lxc', section: 'system' },
+          {
+            template: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+            type: 'lxc',
+            section: 'system',
+          },
+          {
+            template: 'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+            type: 'lxc',
+            section: 'system',
+          },
+          { template: 'alpine-3.19-default_20240207_amd64.tar.xz', type: 'lxc', section: 'system' },
+          { template: 'wordpress_6.0-1_amd64.tar.gz', type: 'lxc', section: 'turnkeylinux' },
+        ]);
+      if (req.method === 'POST' && (m = /^\/nodes\/(pve[12])\/aplinfo$/.exec(path))) {
+        const f = Object.fromEntries(new URLSearchParams(body));
+        downloaded.add(f.template ?? '');
+        return send(200, upid(m[1]!, 'download', 0));
+      }
+      if (req.method === 'GET' && /^\/nodes\/pve[12]\/lxc$/.test(path)) return send(200, []);
+      if (req.method === 'POST' && (m = /^\/nodes\/(pve[12])\/lxc$/.exec(path))) {
+        const f = Object.fromEntries(new URLSearchParams(body));
+        cts.set(Number(f.vmid), f);
+        created.set(Number(f.vmid), { node: m[1]!, name: f.hostname ?? '' });
+        return send(200, upid(m[1]!, 'vzcreate', Number(f.vmid)));
+      }
+      if (
+        req.method === 'POST' &&
+        (m = /^\/nodes\/(pve[12])\/lxc\/(\d+)\/status\/start$/.exec(path))
+      )
+        return send(200, upid(m[1]!, 'vzstart', Number(m[2])));
+      if (
+        req.method === 'POST' &&
+        (m = /^\/nodes\/(pve[12])\/lxc\/(\d+)\/status\/reboot$/.exec(path))
+      )
+        return send(200, upid(m[1]!, 'vzreboot', Number(m[2])));
+      if (req.method === 'GET' && /^\/nodes\/pve[12]\/lxc\/\d+\/status\/current$/.test(path))
+        return send(200, { status: 'running' });
       if (/^\/nodes\/pve[12]\/storage$/.test(path))
         return send(200, [
           {
@@ -219,6 +293,7 @@ export async function startFakePve(
     url: `https://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests,
     created,
+    cts,
     close: () => new Promise<void>((r) => server.close(() => r())),
   };
 }

@@ -158,3 +158,22 @@ Uji pertama yang disarankan: buat satu VM kecil (1 CPU, 1 GB RAM, disk 8 GB) di 
 ## 6. CT (LXC)
 
 Tahap ini untuk **VM (QEMU)**. Dukungan CT (LXC) direncanakan menyusul; alurnya lebih sederhana (tanpa cloud-init, memakai template CT resmi) tetapi isolasinya lebih lemah daripada VM, jadi hanya CT unprivileged yang akan dibuat.
+
+## Membuat CT (container LXC) dari panel
+
+Tombol **Buat CT** (Admin > Proxmox) membuat container Debian/Ubuntu langsung dari panel, tanpa template buatan sendiri: panel memakai template resmi Proxmox (`debian-12-standard`, `ubuntu-24.04-standard`, dst.), mengunduhnya otomatis bila belum ada, membuat CT, menyalakannya, menunggu SSH, lalu mendaftarkannya ke panel dengan login `root` memakai kunci SSH khusus panel (tanpa password). Setelah itu cukup setujui host key di Kelola VM dan hubungkan ke client.
+
+Hak tambahan untuk token (selain yang di atas):
+
+```
+pveum role modify PanelVM --privs "Datastore.AllocateTemplate" --append 1
+# storage tempat template disimpan (biasanya local) dan storage disk CT
+pveum acl modify /storage/local --users panel@pve --roles PanelVM
+pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM
+```
+
+- Storage `local` harus punya content type **Container template**, dan storage disk CT (mis. `local-lvm`) harus punya **Container**; keduanya diatur di Datacenter > Storage.
+- Pengunduhan template butuh node punya akses internet ke `download.proxmox.com`. Tanpa itu, unduh template manual dari Proxmox (CT Templates > Templates) lalu muat ulang pilihan di wizard.
+- CT dibuat **unprivileged** dengan nesting aktif (bisa dimatikan di wizard). Perangkat TUN (untuk Tailscale di dalam CT) harus diaktifkan manual di Proxmox.
+- CT yang dibuat masuk pool `panel`, menyala otomatis saat Proxmox boot, dan tombol restart di panel bekerja untuknya. Panel tetap tidak pernah menghapus atau mematikan apa pun.
+- **[belum diuji di Proxmox nyata]**: diuji dengan Proxmox tiruan saja. Uji pertama dengan CT percobaan, dan baca log pembuatannya.

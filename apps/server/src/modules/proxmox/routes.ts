@@ -16,6 +16,7 @@ import {
   planCreate,
   provisionVm,
 } from './provision.js';
+import { collectCtInventory, createCtBody, insertCtRow, planCt, provisionCt } from './lxc.js';
 import { clientFor, parseEndpoints, toPublicConn, tokenContext, type ConnRow } from './service.js';
 
 const idParams = z.object({ id: z.string().uuid() });
@@ -324,6 +325,109 @@ export function proxmoxRoutes(app: FastifyInstance, ctx: Ctx): void {
           async (log, ctl) => {
             try {
               await provisionVm({
+                ctx,
+                client,
+                connectionId: id,
+                pool: row.pool,
+                vm,
+                input,
+                plan,
+                log,
+                ctl,
+              });
+            } finally {
+              provisioning.delete(id);
+            }
+          },
+        );
+        started = true;
+        reply.code(202);
+        return { vmId, name: input.name, job: toPublicJob(job, false) };
+      } finally {
+        if (!started) provisioning.delete(id);
+      }
+    },
+  );
+
+  /** Pilihan untuk wizard Buat CT: per node (online) beserta template yang ada/bisa diunduh, storage, dan bridge. */
+  app.get(
+    '/api/admin/proxmox/:id/ct-options',
+    { config: rateLimit(30), onRequest: requireAdmin },
+    async (req) => {
+      const { id } = idParams.parse(req.params);
+      const row = load(id);
+      const client = clientFor(ctx, row);
+      const inv = await collectInventory(client);
+      return { pool: row.pool, nodes: await collectCtInventory(client, inv) };
+    },
+  );
+
+  /**
+   * Buat CT (LXC) dari template resmi Debian/Ubuntu, nyalakan, tunggu SSH, lalu daftarkan ke panel dengan kunci SSH
+   * khusus. Template diunduh otomatis bila belum ada. Panel tidak pernah menghapus apa pun di Proxmox.
+   */
+  app.post(
+    '/api/admin/proxmox/:id/cts',
+    { config: rateLimit(5), onRequest: requireAdmin },
+    async (req, reply) => {
+      const { id } = idParams.parse(req.params);
+      const row = load(id);
+      const input = createCtBody.parse(req.body);
+      if (provisioning.has(id)) {
+        throw new AppError(
+          409,
+          'provision_busy',
+          'Masih ada pembuatan VM/CT yang berjalan di koneksi ini. Tunggu sampai selesai, lalu coba lagi.',
+        );
+      }
+      provisioning.add(id);
+      let started = false;
+      try {
+        const client = clientFor(ctx, row);
+        const nodes = await collectCtInventory(client, await collectInventory(client));
+        const plan = planCt(ctx, nodes, input);
+        const vmId = randomUUID();
+        let vm;
+        try {
+          vm = insertCtRow(ctx, vmId, input, plan);
+        } catch (e) {
+          if (String(e).includes('UNIQUE'))
+            throw new AppError(
+              409,
+              'vm_name_taken',
+              'Nama sudah dipakai di panel. Pilih nama lain.',
+            );
+          throw e;
+        }
+        const admin = actor(req);
+        audit.record({
+          userId: admin.id,
+          vmId,
+          ip: req.ip,
+          action: 'proxmox.ct_create',
+          target: input.name,
+          result: 'ok',
+          meta: {
+            node: plan.node.node,
+            template: input.template.file,
+            download: input.template.download,
+            cores: input.cores,
+            memoryMb: input.memoryMb,
+            diskGb: input.diskGb,
+          },
+        });
+        const job = ctx.jobs.start(
+          {
+            vmId,
+            userId: admin.id,
+            ip: req.ip,
+            kind: 'proxmox-create',
+            title: `Buat CT ${input.name} di ${plan.node.node}`,
+            vmName: input.name,
+          },
+          async (log, ctl) => {
+            try {
+              await provisionCt({
                 ctx,
                 client,
                 connectionId: id,

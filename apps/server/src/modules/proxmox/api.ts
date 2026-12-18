@@ -41,6 +41,19 @@ export const ALLOWED_CALLS: readonly { method: HttpMethod; path: RegExp }[] = [
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/qemu/\\d{1,9}/status/start$`) },
   // Tombol restart di panel (reboot ACPI). Tetap tidak ada stop/shutdown/delete/migrate.
   { method: 'POST', path: new RegExp(`^/nodes/${NODE}/qemu/\\d{1,9}/status/reboot$`) },
+  // --- Membuat CT (LXC). Tetap tanpa stop/shutdown/delete/migrate. ---
+  { method: 'GET', path: new RegExp(`^/nodes/${NODE}/lxc$`) },
+  { method: 'GET', path: new RegExp(`^/nodes/${NODE}/aplinfo$`) },
+  {
+    method: 'GET',
+    path: new RegExp(`^/nodes/${NODE}/storage/[A-Za-z0-9][A-Za-z0-9._-]{0,63}/content$`),
+  },
+  // Unduh template CT resmi (pveam download) ke storage template.
+  { method: 'POST', path: new RegExp(`^/nodes/${NODE}/aplinfo$`) },
+  { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc$`) },
+  { method: 'GET', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/current$`) },
+  { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/start$`) },
+  { method: 'POST', path: new RegExp(`^/nodes/${NODE}/lxc/\\d{1,9}/status/reboot$`) },
 ];
 
 export function isAllowedCall(method: string, path: string): boolean {

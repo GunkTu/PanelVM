@@ -13,6 +13,7 @@ import {
 } from '../../components';
 import { api } from '../../lib/api';
 import { formatBytes, formatTime } from '../../lib/format';
+import { ProxmoxCreateCt } from './ProxmoxCreateCt';
 import { ProxmoxCreateVm } from './ProxmoxCreateVm';
 import { TemplateHints, type TemplateHint } from './TemplateHints';
 
@@ -399,6 +400,7 @@ export function AdminProxmoxPage() {
   const [removing, setRemoving] = useState<Connection | null>(null);
   const [result, setResult] = useState<TestResult | null>(null);
   const [creatingFor, setCreatingFor] = useState<Connection | null>(null);
+  const [creatingCtFor, setCreatingCtFor] = useState<Connection | null>(null);
 
   const test = useMutation({
     mutationFn: (c: Connection) =>
@@ -469,6 +471,9 @@ export function AdminProxmoxPage() {
                   <Button size="sm" variant="secondary" onClick={() => setCreatingFor(c)}>
                     Buat VM
                   </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setCreatingCtFor(c)}>
+                    Buat CT
+                  </Button>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -486,6 +491,7 @@ export function AdminProxmoxPage() {
 
       <AddConnection open={adding} onClose={() => setAdding(false)} />
       <ProxmoxCreateVm connection={creatingFor} onClose={() => setCreatingFor(null)} />
+      <ProxmoxCreateCt connection={creatingCtFor} onClose={() => setCreatingCtFor(null)} />
 
       <Modal
         open={!!result}

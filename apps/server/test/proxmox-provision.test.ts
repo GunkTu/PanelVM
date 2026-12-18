@@ -607,3 +607,289 @@ describe.skipIf(!hasOpenssl)('membuat VM dari panel (Proxmox dan SSH tiruan)', (
     expect(normalizeFingerprint(tls.fingerprint)).toHaveLength(64);
   });
 });
+
+describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tiruan)', () => {
+  const tls = makeCert();
+  let fake: FakePve;
+  let ssh: Awaited<ReturnType<typeof startFakeSsh>>;
+  let app: FastifyInstance;
+  let ctx: Awaited<ReturnType<typeof makeApp>>['ctx'];
+  let admin: Client;
+  let client: Client;
+  let connId = '';
+
+  const base = () => ({
+    node: 'pve1',
+    template: {
+      storage: 'local',
+      file: 'debian-12-standard_12.7-1_amd64.tar.zst',
+      download: false,
+    },
+    name: 'ct-teman1',
+    cores: 2,
+    memoryMb: 1024,
+    diskGb: 8,
+    storage: 'local-lvm',
+    bridge: 'vmbr0',
+    vlan: 20,
+    ip: '127.0.0.1/8',
+    gateway: '127.0.0.2',
+    dns: '1.1.1.1',
+    sshPort: ssh.port,
+  });
+  const create = (over: Record<string, unknown> = {}, c: Client | null = admin) =>
+    call(app, c, 'POST', `/api/admin/proxmox/${connId}/cts`, { ...base(), ...over });
+  async function finish(res: { json: () => { vmId: string; job: { id: string } } }) {
+    const { vmId, job } = res.json();
+    for (let i = 0; i < 200; i++) {
+      const j = (await call(app, admin, 'GET', `/api/vms/${vmId}/jobs/${job.id}`)).json();
+      if (j.status !== 'running') return { vmId, job: j };
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    throw new Error('job tidak selesai');
+  }
+  const reset = () => {
+    ctx.db.prepare('DELETE FROM vms').run();
+    fake.requests.length = 0;
+    fake.created.clear();
+    fake.cts.clear();
+  };
+
+  beforeAll(async () => {
+    ssh = await startFakeSsh();
+    fake = await startFakePve(tls);
+    const built = await makeApp();
+    app = built.app;
+    ctx = built.ctx;
+    admin = await login(app, await seedUser(built, 'admin@contoh.com', 'admin'));
+    client = await login(app, await seedUser(built, 'klien@contoh.com'));
+    const r = await call(app, admin, 'POST', '/api/admin/proxmox', {
+      name: 'Cluster uji',
+      endpoints: [{ url: fake.url, fingerprint: tls.fingerprint }],
+      tokenId: PVE_TOKEN_ID,
+      tokenSecret: PVE_SECRET,
+    });
+    connId = r.json().id;
+  });
+  afterAll(async () => {
+    await app.close();
+    await fake.close();
+    await ssh.close();
+    tls.cleanup();
+  });
+
+  it('opsi wizard: template Debian/Ubuntu resmi saja (yang sudah ada dan yang bisa diunduh)', async () => {
+    const res = await call(app, admin, 'GET', `/api/admin/proxmox/${connId}/ct-options`);
+    expect(res.statusCode).toBe(200);
+    const n = (res.json().nodes as Record<string, unknown>[]).find((x) => x.node === 'pve1') as {
+      present: { file: string; label: string }[];
+      available: { file: string }[];
+      templateStorages: { name: string }[];
+      rootStorages: { name: string }[];
+    };
+    expect(n.present.map((p) => p.file)).toEqual(['debian-12-standard_12.7-1_amd64.tar.zst']);
+    expect(n.present[0]!.label).toBe('Debian 12 (12.7-1)');
+    // alpine/turnkey diabaikan; yang sudah ada tidak ditawarkan lagi untuk diunduh
+    expect(n.available.map((a) => a.file)).toEqual([
+      'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+      'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+    ]);
+    expect(n.templateStorages.map((s) => s.name)).toEqual(['local']);
+    expect(res.body).not.toContain(PVE_SECRET);
+  });
+
+  it('hanya admin', async () => {
+    expect((await create({}, client)).statusCode).toBe(403);
+    expect((await create({}, null)).statusCode).toBe(401);
+    expect(
+      (await call(app, client, 'GET', `/api/admin/proxmox/${connId}/ct-options`)).statusCode,
+    ).toBe(403);
+  });
+
+  it('jalur utama: CT dibuat, dinyalakan, terdaftar sebagai root, tombol daya memakai jalur lxc', async () => {
+    reset();
+    const res = await create();
+    expect(res.statusCode).toBe(202);
+    const { vmId, job } = await finish(res);
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toContain('Host key CT: SHA256:');
+
+    const writes = fake.requests.filter((r) => r.method !== 'GET');
+    expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /nodes/pve1/lxc',
+      'POST /nodes/pve1/lxc/200/status/start',
+    ]);
+    const f = writes[0]!.form;
+    expect(f).toMatchObject({
+      vmid: '200',
+      ostemplate: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst',
+      hostname: 'ct-teman1',
+      cores: '2',
+      memory: '1024',
+      swap: '512',
+      rootfs: 'local-lvm:8',
+      net0: 'name=eth0,bridge=vmbr0,tag=20,ip=127.0.0.1/8,gw=127.0.0.2',
+      nameserver: '1.1.1.1',
+      unprivileged: '1',
+      features: 'nesting=1',
+      pool: 'panel',
+      start: '0',
+    });
+    const vm = ctx.db.prepare('SELECT * FROM vms WHERE id = ?').get(vmId) as Record<
+      string,
+      string | number | null
+    >;
+    expect(f['ssh-public-keys']).toBe(String(vm.ssh_public_key).trim());
+    expect(JSON.stringify(writes)).not.toMatch(/PRIVATE KEY/);
+    expect(vm).toMatchObject({ name: 'ct-teman1', ssh_user: 'root', status: 'unknown' });
+    expect(
+      ctx.db.prepare('SELECT node, vmid, kind FROM vm_proxmox WHERE vm_id = ?').get(vmId),
+    ).toEqual({ node: 'pve1', vmid: 200, kind: 'lxc' });
+    expect(fake.requests.every((r) => ['GET', 'POST', 'PUT'].includes(r.method))).toBe(true);
+
+    // tombol daya: status dan reboot lewat /lxc/, bukan /qemu/
+    fake.requests.length = 0;
+    const st = await call(app, admin, 'GET', `/api/vms/${vmId}/power`);
+    expect(st.json()).toEqual({ available: true, status: 'running' });
+    await call(app, admin, 'POST', `/api/vms/${vmId}/power/reboot`);
+    expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'GET /nodes/pve1/lxc/200/status/current',
+      'POST /nodes/pve1/lxc/200/status/reboot',
+    ]);
+    const audit = JSON.stringify(
+      ctx.db.prepare("SELECT action, meta FROM audit_logs WHERE action LIKE 'proxmox.ct_%'").all(),
+    );
+    expect(audit).toContain('proxmox.ct_create');
+    expect(audit).toContain('proxmox.ct_created');
+    expect(audit).not.toContain(PVE_SECRET);
+  });
+
+  it('template belum ada: diunduh dulu (pveam), baru CT dibuat', async () => {
+    reset();
+    const res = await create({
+      name: 'ct-ubuntu',
+      ip: '127.0.0.1/8',
+      template: {
+        storage: 'local',
+        file: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+        download: true,
+      },
+    });
+    expect(res.statusCode).toBe(202);
+    const { job } = await finish(res);
+    expect(job.status, job.log).toBe('succeeded');
+    const writes = fake.requests.filter((r) => r.method !== 'GET');
+    expect(writes.map((r) => `${r.method} ${r.path}`)).toEqual([
+      'POST /nodes/pve1/aplinfo',
+      'POST /nodes/pve1/lxc',
+      'POST /nodes/pve1/lxc/200/status/start',
+    ]);
+    expect(writes[0]!.form).toEqual({
+      storage: 'local',
+      template: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+    });
+    expect(writes[1]!.form.ostemplate).toBe(
+      'local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+    );
+  });
+
+  it('masukan tidak valid ditolak sebelum menyentuh Proxmox (tanpa menulis apa pun)', async () => {
+    reset();
+    const bads: Record<string, unknown>[] = [
+      { name: 'Bad Name' },
+      { cores: 0 },
+      { memoryMb: 64 },
+      { diskGb: 0 },
+      { ip: '10.0.0.5' },
+      { gateway: '10.9.9.9', ip: '10.0.0.5/24' },
+      { template: { storage: 'local', file: '../../etc/passwd', download: false } },
+      { template: { storage: 'local', file: 'alpine-3.19-default_20240207_amd64.tar.xz' } },
+      { template: { storage: 'bad storage', file: 'debian-12-standard_12.7-1_amd64.tar.zst' } },
+      { node: 'x; rm' },
+    ];
+    for (const b of bads) {
+      const r = await create(b);
+      expect(r.statusCode, JSON.stringify(b)).toBe(400);
+    }
+    // valid secara bentuk tetapi tidak cocok dengan keadaan nyata Proxmox
+    const nope = [
+      {
+        template: {
+          storage: 'local',
+          file: 'debian-11-standard_11.7-1_amd64.tar.zst',
+          download: false,
+        },
+        code: 'template_missing',
+      },
+      {
+        template: {
+          storage: 'local',
+          file: 'debian-11-standard_11.7-1_amd64.tar.zst',
+          download: true,
+        },
+        code: 'template_unavailable',
+      },
+      {
+        template: {
+          storage: 'tpl-smb',
+          file: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+          download: true,
+        },
+        code: 'bad_template_storage',
+      },
+      { storage: 'tpl-smb', code: 'bad_storage' },
+      { bridge: 'vmbr9', code: 'bad_bridge' },
+      { node: 'pve3', code: 'node_offline' },
+      { diskGb: 4000, code: 'storage_full' },
+    ];
+    for (const { code, ...b } of nope) {
+      const r = await create(b);
+      expect(r.json().error, JSON.stringify(b)).toBe(code);
+    }
+    expect(fake.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    expect(ctx.db.prepare('SELECT COUNT(*) c FROM vms').get()).toEqual({ c: 0 });
+  });
+
+  it('nama dan IP yang sudah dipakai ditolak (409)', async () => {
+    reset();
+    expect((await finish(await create())).job.status).toBe('succeeded');
+    expect((await create({ ip: '127.0.0.9/8' })).json().error).toBe('vm_name_taken');
+    expect((await create({ name: 'ct-lain' })).json().error).toBe('ip_taken');
+  });
+
+  it('gagal saat membuat: tidak ada tautan, pesan jelas; gagal saat start: CT tidak dihapus', async () => {
+    reset();
+    const failing = await startFakePve(tls, { failTasks: ['vzcreate'] });
+    const r = await call(app, admin, 'POST', '/api/admin/proxmox', {
+      name: 'Gagal',
+      endpoints: [{ url: failing.url, fingerprint: tls.fingerprint }],
+      tokenId: PVE_TOKEN_ID,
+      tokenSecret: PVE_SECRET,
+    });
+    const id = r.json().id as string;
+    const res = await call(app, admin, 'POST', `/api/admin/proxmox/${id}/cts`, base());
+    const { vmId, job } = await finish(res);
+    expect(job.status).toBe('failed');
+    expect(job.log).toContain('Belum ada CT yang jadi di Proxmox');
+    expect(ctx.db.prepare('SELECT 1 x FROM vm_proxmox WHERE vm_id = ?').get(vmId)).toBeUndefined();
+    await failing.close();
+
+    reset();
+    const failStart = await startFakePve(tls, { failTasks: ['vzstart'] });
+    const r2 = await call(app, admin, 'POST', '/api/admin/proxmox', {
+      name: 'Gagal start',
+      endpoints: [{ url: failStart.url, fingerprint: tls.fingerprint }],
+      tokenId: PVE_TOKEN_ID,
+      tokenSecret: PVE_SECRET,
+    });
+    const res2 = await call(app, admin, 'POST', `/api/admin/proxmox/${r2.json().id}/cts`, base());
+    const f2 = await finish(res2);
+    expect(f2.job.status).toBe('failed');
+    expect(f2.job.log).toContain('Panel TIDAK menghapusnya');
+    expect(ctx.db.prepare('SELECT kind FROM vm_proxmox WHERE vm_id = ?').get(f2.vmId)).toEqual({
+      kind: 'lxc',
+    });
+    expect(failStart.requests.some((q) => q.method === 'DELETE')).toBe(false);
+    await failStart.close();
+  });
+});

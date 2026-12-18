@@ -84,10 +84,10 @@ export const createVmBody = z.object({
 });
 export type CreateVmInput = z.infer<typeof createVmBody>;
 
-const bad = (message: string, code = 'invalid_input') => new AppError(400, code, message);
+export const bad = (message: string, code = 'invalid_input') => new AppError(400, code, message);
 
 /** Parameter jaringan yang sudah tervalidasi (alamat VM, ipconfig0 cloud-init, DNS). */
-export function resolveNetwork(input: CreateVmInput): {
+export function resolveNetwork(input: Pick<CreateVmInput, 'ip' | 'gateway' | 'dns'>): {
   host: string;
   ipconfig0: string;
   nameserver: string | null;
@@ -275,7 +275,7 @@ export function planCreate(ctx: Ctx, inv: Inventory, input: CreateVmInput): Plan
 
 // --- pembuatan ---------------------------------------------------------------------------------------------------
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Tunggu tugas Proxmox selesai. exitstatus "OK" (atau "WARNINGS...") = berhasil. */
 export async function waitTask(
@@ -307,7 +307,7 @@ export async function waitTask(
   }
 }
 
-function waitForTcp(
+export function waitForTcp(
   host: string,
   port: number,
   timeoutMs: number,
