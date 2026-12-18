@@ -303,6 +303,10 @@ describe('alur sewa per VM', () => {
       configured: true,
     });
     expect(list.find((x) => x.vmName === 'vm-b')?.configured).toBe(false);
+    // VM tanpa sewa tetap membawa vmId yang benar (dipakai tombol Terapkan paket)
+    expect((list.find((x) => x.vmName === 'vm-b') as { vmId?: string }).vmId).toBe(vmB);
+    for (const x of list as unknown as { vmId: string }[])
+      expect(x.vmId).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('tercatat di audit log', async () => {

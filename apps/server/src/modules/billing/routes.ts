@@ -241,7 +241,8 @@ export function billingRoutes(app: FastifyInstance, ctx: Ctx): void {
     const rows = db
       .prepare(
         `SELECT v.id AS vm_id, v.name AS vm_name, u.id AS owner_id, u.email AS owner_email,
-                u.status AS owner_status, b.*
+                u.status AS owner_status, b.plan_label, b.started_at, b.monthly_price, b.paid_until,
+                b.preview_mode, b.preview_extra_months, b.note, b.notified_stage, b.created_at, b.updated_at
          FROM vms v
          LEFT JOIN vm_access va ON va.vm_id = v.id
          LEFT JOIN users u ON u.id = va.user_id
