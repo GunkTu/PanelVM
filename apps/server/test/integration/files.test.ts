@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { call, login, makeApp, ORIGIN, seedUser, type Client } from '../helpers.js';
 import { setupRealVm, vmAvailable, type VmFixture } from './vmFixture.js';
 
-const built = await makeApp(false, { MAX_UPLOAD_MB: '8' });
+const built = await makeApp(false, { MAX_FILE_UPLOAD_MB: '8' });
 const { app, ctx } = built;
 let f: VmFixture;
 const root = `/tmp/panel-test-${randomBytes(4).toString('hex')}`;

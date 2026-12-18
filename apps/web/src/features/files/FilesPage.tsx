@@ -25,6 +25,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Home,
   Link2,
   Lock,
   MoreHorizontal,
@@ -46,7 +47,6 @@ import {
   Input,
   Modal,
   PageHeader,
-  ProgressBar,
   Skeleton,
   useToast,
 } from '../../components';
@@ -56,13 +56,23 @@ import type { FileEntry } from '../../lib/types';
 import { uploadRaw } from '../../lib/upload';
 import { useVmId } from '../layout/useVmId';
 import { ContextMenu, type MenuItem } from './ContextMenu';
+import { ConflictDialog } from './ConflictDialog';
 import { ExtractDialog, ImagePreview, OperationLog, UploadUrlDialog } from './FileDialogs';
 import { FileEditor } from './FileEditor';
 import { EDIT_LIMIT_BYTES, kindOf } from './fileTypes';
+import { UploadTray } from './UploadTray';
+import {
+  createSpeedMeter,
+  uniqueName,
+  type Conflict,
+  type ConflictChoice,
+  type UploadItem,
+} from './uploadUtils';
 
 interface Listing {
   path: string;
   truncated: boolean;
+  maxUploadBytes?: number;
   items: FileEntry[];
 }
 
@@ -110,15 +120,6 @@ interface Clip {
   names: string[];
 }
 
-interface UploadItem {
-  id: number;
-  file: File;
-  percent: number;
-  status: 'queued' | 'uploading' | 'done' | 'error';
-  error?: string;
-  code?: string;
-}
-
 interface MenuState {
   x: number;
   y: number;
@@ -132,14 +133,27 @@ const isTyping = (t: EventTarget | null): boolean => {
 
 function EntryIcon({ e }: { e: FileEntry }) {
   const k = kindOf(e);
-  const cls = 'h-4 w-4 shrink-0';
-  if (k === 'dir') return <Folder aria-hidden="true" className={`${cls} text-amber-500`} />;
-  if (e.isLink) return <Link2 aria-hidden="true" className={`${cls} text-slate-400`} />;
-  if (k === 'image') return <FileImage aria-hidden="true" className={`${cls} text-emerald-500`} />;
-  if (k === 'archive')
-    return <FileArchive aria-hidden="true" className={`${cls} text-violet-500`} />;
-  if (k === 'binary') return <FileIcon aria-hidden="true" className={`${cls} text-slate-400`} />;
-  return <FileText aria-hidden="true" className={`${cls} text-sky-500`} />;
+  const [Icon, tone] = (
+    k === 'dir'
+      ? [Folder, 'bg-amber-50 text-amber-500']
+      : e.isLink
+        ? [Link2, 'bg-slate-100 text-slate-500']
+        : k === 'image'
+          ? [FileImage, 'bg-emerald-50 text-emerald-600']
+          : k === 'archive'
+            ? [FileArchive, 'bg-violet-50 text-violet-600']
+            : k === 'binary'
+              ? [FileIcon, 'bg-slate-100 text-slate-500']
+              : [FileText, 'bg-sky-50 text-sky-600']
+  ) as [typeof Folder, string];
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}
+    >
+      <Icon className="h-[1.1rem] w-[1.1rem]" />
+    </span>
+  );
 }
 
 export function FilesPage() {
@@ -162,10 +176,16 @@ export function FilesPage() {
   const [filter, setFilter] = useState('');
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [conflict, setConflict] = useState<
+    | { kind: 'upload'; files: File[]; conflicts: Conflict[] }
+    | { kind: 'paste'; clip: Clip; conflicts: Conflict[] }
+    | null
+  >(null);
   const [dragging, setDragging] = useState(false);
   const [editPath, setEditPath] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const uploadId = useRef(0);
+  const aborters = useRef(new Map<number, AbortController>());
 
   const setPrefs = (p: Partial<Prefs>) =>
     setPrefsState((cur) => {
@@ -244,24 +264,45 @@ export function FilesPage() {
   });
 
   const paste = useMutation({
-    mutationFn: (c: Clip) =>
-      api<{ items: { from: string; to: string }[] }>(`${base}/paste`, {
-        method: 'POST',
-        body: {
-          items: c.names.map((n) => joinPath(c.dir, n)),
-          destDir: path,
-          mode: c.mode === 'copy' ? 'copy' : 'move',
-        },
-      }),
-    onSuccess: async (r, c) => {
+    mutationFn: async (v: {
+      clip: Clip;
+      groups: { conflict: 'auto' | 'rename' | 'replace'; names: string[] }[];
+    }) => {
+      let total = 0;
+      let skipped = 0;
+      for (const g of v.groups) {
+        if (g.names.length === 0) continue;
+        const r = await api<{ items: { from: string; to: string }[]; skipped?: number }>(
+          `${base}/paste`,
+          {
+            method: 'POST',
+            body: {
+              items: g.names.map((n) => joinPath(v.clip.dir, n)),
+              destDir: path,
+              mode: v.clip.mode === 'copy' ? 'copy' : 'move',
+              conflict: g.conflict,
+            },
+          },
+        );
+        total += r.items.length;
+        skipped += r.skipped ?? 0;
+      }
+      return { total, skipped };
+    },
+    onSuccess: async (r, v) => {
       toast.show(
-        'success',
-        `${r.items.length} item ${c.mode === 'copy' ? 'disalin' : 'dipindah'} ke ${path}.`,
+        r.total === 0 ? 'info' : 'success',
+        r.total === 0
+          ? 'Tidak ada item yang diproses (semuanya dilewati).'
+          : `${r.total} item ${v.clip.mode === 'copy' ? 'disalin' : 'dipindah'} ke ${path}.${r.skipped ? ` ${r.skipped} dilewati.` : ''}`,
       );
-      if (c.mode === 'cut') setClip(null);
+      if (v.clip.mode === 'cut') setClip(null);
       await refresh();
     },
-    onError: (e: Error) => toast.show('error', e.message),
+    onError: async (e: Error) => {
+      toast.show('error', e.message);
+      await refresh();
+    },
   });
 
   const extract = useMutation({
@@ -325,62 +366,125 @@ export function FilesPage() {
     },
   });
 
-  // --- unggah dari komputer (antrean berurutan, dengan progres per file) ---
+  // --- unggah dari komputer: antrean berurutan, progres + kecepatan per file, bisa dibatalkan ---
+  const maxUpload = list.data?.maxUploadBytes ?? 0;
+  const patchUpload = useCallback(
+    (id: number, patch: Partial<UploadItem>) =>
+      setUploads((u) => u.map((x) => (x.id === id ? { ...x, ...patch } : x))),
+    [setUploads],
+  );
   const runUploads = useCallback(
-    async (batch: UploadItem[], overwrite: boolean) => {
+    async (batch: UploadItem[]) => {
       for (const it of batch) {
-        setUploads((u) =>
-          u.map((x) => (x.id === it.id ? { ...x, status: 'uploading', percent: 0 } : x)),
-        );
+        const ctl = aborters.current.get(it.id);
+        if (!ctl || ctl.signal.aborted) continue; // dibatalkan saat masih antre
+        patchUpload(it.id, { status: 'uploading', loaded: 0, speed: 0 });
+        const meter = createSpeedMeter();
         try {
           await uploadRaw(
             'PUT',
-            `${base}/upload?path=${encodeURIComponent(joinPath(path, it.file.name))}&overwrite=${overwrite}`,
+            `${base}/upload?path=${encodeURIComponent(joinPath(it.dir, it.name))}&overwrite=${it.overwrite}`,
             it.file,
-            (percent) => setUploads((u) => u.map((x) => (x.id === it.id ? { ...x, percent } : x))),
+            (_percent, d) =>
+              patchUpload(it.id, { loaded: d.loaded, speed: meter.sample(d.loaded, Date.now()) }),
+            ctl.signal,
           );
-          setUploads((u) =>
-            u.map((x) => (x.id === it.id ? { ...x, status: 'done', percent: 100 } : x)),
-          );
+          patchUpload(it.id, { status: 'done', loaded: it.file.size, speed: 0 });
         } catch (e) {
-          const err = e as Error;
-          setUploads((u) =>
-            u.map((x) =>
-              x.id === it.id
-                ? {
-                    ...x,
-                    status: 'error',
-                    error: err.message,
-                    code: e instanceof ApiError ? e.code : undefined,
-                  }
-                : x,
-            ),
-          );
+          if (e instanceof ApiError && e.code === 'aborted')
+            patchUpload(it.id, { status: 'cancelled', speed: 0 });
+          else
+            patchUpload(it.id, {
+              status: 'error',
+              speed: 0,
+              error: (e as Error).message,
+              code: e instanceof ApiError ? e.code : undefined,
+            });
+        } finally {
+          aborters.current.delete(it.id);
         }
       }
       await refresh();
     },
-    [base, path, refresh],
+    [base, patchUpload, refresh],
   );
-  const startUploads = useCallback(
-    (files: File[], overwrite = false) => {
-      if (files.length === 0) return;
-      const batch: UploadItem[] = files.map((file) => ({
+  const enqueueUploads = (specs: { file: File; name: string; overwrite: boolean }[]) => {
+    if (specs.length === 0) return;
+    const batch: UploadItem[] = specs.map((s) => {
+      const tooBig = maxUpload > 0 && s.file.size > maxUpload;
+      return {
         id: ++uploadId.current,
-        file,
-        percent: 0,
-        status: 'queued',
-      }));
-      setUploads((u) => [...u.filter((x) => x.status !== 'done'), ...batch]);
-      void runUploads(batch, overwrite);
-    },
-    [runUploads],
-  );
-  const retryOverwrite = (it: UploadItem) => {
-    setUploads((u) =>
-      u.map((x) => (x.id === it.id ? { ...x, status: 'queued', error: undefined } : x)),
-    );
-    void runUploads([it], true);
+        file: s.file,
+        dir: path,
+        name: s.name,
+        overwrite: s.overwrite,
+        status: tooBig ? 'error' : 'queued',
+        loaded: 0,
+        speed: 0,
+        ...(tooBig
+          ? {
+              error: `File melebihi batas unggah ${formatBytes(maxUpload)}. Unggah lewat "Dari URL" atau terminal untuk file sebesar ini.`,
+              code: 'too_large',
+            }
+          : {}),
+      };
+    });
+    const runnable = batch.filter((b) => b.status === 'queued');
+    for (const b of runnable) aborters.current.set(b.id, new AbortController());
+    setUploads((u) => [
+      ...(u.some((x) => x.status === 'queued' || x.status === 'uploading') ? u : []),
+      ...batch,
+    ]);
+    void runUploads(runnable);
+  };
+  const startUploads = (files: File[]) => {
+    if (files.length === 0) return;
+    const existing = new Map((list.data?.items ?? []).map((e) => [e.name, e]));
+    const conflicts: Conflict[] = files
+      .filter((f) => existing.has(f.name))
+      .map((f) => {
+        const e = existing.get(f.name)!;
+        return {
+          name: f.name,
+          isDir: e.type === 'dir',
+          existingSize: e.size,
+          existingMtime: e.mtime,
+          newSize: f.size,
+          newMtime: f.lastModified,
+          canReplace: e.type !== 'dir',
+        };
+      });
+    if (conflicts.length > 0) setConflict({ kind: 'upload', files, conflicts });
+    else enqueueUploads(files.map((file) => ({ file, name: file.name, overwrite: false })));
+  };
+  const resolveUpload = (files: File[], choices: Record<string, ConflictChoice>) => {
+    const taken = new Set((list.data?.items ?? []).map((e) => e.name));
+    const clash = new Set(taken);
+    const specs: { file: File; name: string; overwrite: boolean }[] = [];
+    let skipped = 0;
+    for (const file of files) {
+      if (!clash.has(file.name)) {
+        specs.push({ file, name: file.name, overwrite: false });
+        taken.add(file.name);
+        continue;
+      }
+      const c = choices[file.name] ?? 'both';
+      if (c === 'skip') skipped += 1;
+      else if (c === 'replace') specs.push({ file, name: file.name, overwrite: true });
+      else {
+        const name = uniqueName(file.name, taken);
+        taken.add(name);
+        specs.push({ file, name, overwrite: false });
+      }
+    }
+    setConflict(null);
+    if (skipped > 0)
+      toast.show('info', `${skipped} file dilewati karena sudah ada di folder tujuan.`);
+    enqueueUploads(specs);
+  };
+  const cancelUpload = (id: number) => {
+    aborters.current.get(id)?.abort();
+    patchUpload(id, { status: 'cancelled', speed: 0 });
   };
   const uploading = uploads.some((u) => u.status === 'uploading' || u.status === 'queued');
 
@@ -417,7 +521,44 @@ export function FilesPage() {
     );
   };
   const doPaste = () => {
-    if (clip && !paste.isPending) paste.mutate(clip);
+    if (!clip || paste.isPending) return;
+    // Menyalin ke folder yang sama selalu membuat "(salinan)", jadi tidak perlu bertanya.
+    const existing = new Map((list.data?.items ?? []).map((e) => [e.name, e]));
+    const conflicts: Conflict[] =
+      clip.dir === path
+        ? []
+        : clip.names
+            .filter((n) => existing.has(n))
+            .map((n) => {
+              const e = existing.get(n)!;
+              return {
+                name: n,
+                isDir: e.type === 'dir',
+                existingSize: e.size,
+                existingMtime: e.mtime,
+                canReplace: e.type !== 'dir',
+              };
+            });
+    if (conflicts.length > 0) setConflict({ kind: 'paste', clip, conflicts });
+    else paste.mutate({ clip, groups: [{ conflict: 'auto', names: clip.names }] });
+  };
+  const resolvePaste = (
+    c: Clip,
+    conflicts: Conflict[],
+    choices: Record<string, ConflictChoice>,
+  ) => {
+    const clash = new Set(conflicts.map((x) => x.name));
+    const pick = (v: ConflictChoice) =>
+      c.names.filter((n) => clash.has(n) && (choices[n] ?? 'both') === v);
+    setConflict(null);
+    paste.mutate({
+      clip: c,
+      groups: [
+        { conflict: 'auto', names: c.names.filter((n) => !clash.has(n)) },
+        { conflict: 'rename', names: pick('both') },
+        { conflict: 'replace', names: pick('replace') },
+      ],
+    });
   };
 
   // --- membuka entri: folder = masuk, teks = editor, gambar = pratinjau, arsip = ekstrak, biner = unduh ---
@@ -661,6 +802,9 @@ export function FilesPage() {
   ];
 
   const colSpan = 5;
+  const dirCount = items.filter((e) => e.type === 'dir').length;
+  const fileCount = items.length - dirCount;
+  const totalSize = items.reduce((t, e) => t + (e.type === 'dir' ? 0 : e.size), 0);
   return (
     <div>
       <PageHeader
@@ -690,9 +834,10 @@ export function FilesPage() {
             <button
               type="button"
               className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
+              aria-label="Folder akar"
               onClick={() => go('/')}
             >
-              /
+              <Home aria-hidden="true" className="h-4 w-4" />
             </button>
             {crumbs.map((c, i) => (
               <span key={i} className="flex items-center gap-0.5">
@@ -916,63 +1061,10 @@ export function FilesPage() {
             </button>
           </div>
         )}
-
-        {uploads.length > 0 && (
-          <div className="mt-3 rounded-lg border border-slate-200 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-medium text-slate-800">Unggahan</span>
-              {!uploading && (
-                <button
-                  type="button"
-                  className="text-xs text-slate-600 underline"
-                  onClick={() => setUploads([])}
-                >
-                  Bersihkan daftar
-                </button>
-              )}
-            </div>
-            <ul className="flex flex-col gap-2">
-              {uploads.map((u) => (
-                <li key={u.id} className="text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate">{u.file.name}</span>
-                    <span className="shrink-0 text-xs text-slate-500">
-                      {formatBytes(u.file.size)} ·{' '}
-                      {u.status === 'done'
-                        ? 'Selesai'
-                        : u.status === 'error'
-                          ? 'Gagal'
-                          : u.status === 'queued'
-                            ? 'Menunggu'
-                            : `${u.percent}%`}
-                    </span>
-                  </div>
-                  {(u.status === 'uploading' || u.status === 'queued') && (
-                    <ProgressBar percent={u.percent} label={`Unggah ${u.file.name}`} />
-                  )}
-                  {u.status === 'error' && (
-                    <p className="mt-1 text-xs text-error">
-                      {u.error}{' '}
-                      {u.code === 'exists' && (
-                        <button
-                          type="button"
-                          className="underline"
-                          onClick={() => retryOverwrite(u)}
-                        >
-                          Timpa file yang ada
-                        </button>
-                      )}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
 
       <div
-        className={`card relative mt-4 overflow-x-auto ${dragging ? 'ring-2 ring-info' : ''}`}
+        className={`card relative mt-4 overflow-hidden transition-shadow ${dragging ? 'ring-2 ring-info' : ''}`}
         onContextMenu={(ev) => {
           ev.preventDefault();
           openMenuAt(ev.clientX, ev.clientY, backgroundMenu());
@@ -989,122 +1081,188 @@ export function FilesPage() {
         onDrop={onDrop}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-white/80 text-lg font-semibold text-info">
-            Lepaskan file untuk mengunggah ke {path}
+          <div className="pointer-events-none absolute inset-3 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-info bg-white/90 text-info animate-fade-in">
+            <Upload aria-hidden="true" className="h-8 w-8" />
+            <p className="text-lg font-semibold">Lepaskan untuk mengunggah ke {path}</p>
           </div>
         )}
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase">
-            <tr>
-              <th className="w-10 px-4 py-3">
-                <input
-                  type="checkbox"
-                  aria-label="Pilih semua"
-                  checked={allSelected}
-                  onChange={() =>
-                    setSelected(allSelected ? new Set() : new Set(items.map((e) => e.name)))
-                  }
-                />
-              </th>
-              <th className="px-4 py-3 font-semibold">
-                <button type="button" onClick={() => sortBy('name')}>
-                  Nama{sortIndicator('name')}
-                </button>
-              </th>
-              <th className="px-4 py-3 font-semibold">
-                <button type="button" onClick={() => sortBy('size')}>
-                  Ukuran{sortIndicator('size')}
-                </button>
-              </th>
-              <th className="hidden px-4 py-3 font-semibold md:table-cell">Izin</th>
-              <th className="px-4 py-3 font-semibold">
-                <button type="button" onClick={() => sortBy('mtime')}>
-                  Diubah{sortIndicator('mtime')}
-                </button>
-              </th>
-              <th className="w-12 px-2 py-3">
-                <span className="sr-only">Menu</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {list.isLoading &&
-              [0, 1, 2].map((i) => (
-                <tr key={i}>
-                  <td colSpan={colSpan + 1} className="px-4 py-3">
-                    <Skeleton />
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase">
+              <tr>
+                <th className="w-10 px-4 py-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Pilih semua"
+                    checked={allSelected}
+                    onChange={() =>
+                      setSelected(allSelected ? new Set() : new Set(items.map((e) => e.name)))
+                    }
+                  />
+                </th>
+                <th className="px-2 py-3 font-semibold">
+                  <button type="button" className="hover:text-navy" onClick={() => sortBy('name')}>
+                    Nama{sortIndicator('name')}
+                  </button>
+                </th>
+                <th className="hidden px-4 py-3 font-semibold sm:table-cell">
+                  <button type="button" className="hover:text-navy" onClick={() => sortBy('size')}>
+                    Ukuran{sortIndicator('size')}
+                  </button>
+                </th>
+                <th className="hidden px-4 py-3 font-semibold lg:table-cell">Izin</th>
+                <th className="hidden px-4 py-3 font-semibold md:table-cell">
+                  <button type="button" className="hover:text-navy" onClick={() => sortBy('mtime')}>
+                    Diubah{sortIndicator('mtime')}
+                  </button>
+                </th>
+                <th className="w-12 px-2 py-3">
+                  <span className="sr-only">Menu</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {list.isLoading &&
+                [0, 1, 2, 3].map((i) => (
+                  <tr key={i}>
+                    <td colSpan={colSpan + 1} className="px-4 py-3">
+                      <Skeleton className="h-9" />
+                    </td>
+                  </tr>
+                ))}
+              {list.error && (
+                <tr>
+                  <td
+                    colSpan={colSpan + 1}
+                    className="px-4 py-10 text-center text-error"
+                    role="alert"
+                  >
+                    {list.error.message}
                   </td>
                 </tr>
-              ))}
-            {list.error && (
-              <tr>
-                <td colSpan={colSpan + 1} className="px-4 py-8 text-center text-error" role="alert">
-                  {list.error.message}
-                </td>
-              </tr>
-            )}
-            {list.data && items.length === 0 && (
-              <tr>
-                <td colSpan={colSpan + 1} className="px-4 py-12 text-center text-slate-500">
-                  {filter
-                    ? `Tidak ada yang cocok dengan "${filter}".`
-                    : hiddenCount > 0 && !prefs.showHidden
-                      ? `Folder ini hanya berisi ${hiddenCount} file tersembunyi. Nyalakan "Tampilkan file tersembunyi" di pengaturan (ikon roda gigi).`
-                      : 'Folder ini kosong. Seret file ke sini untuk mengunggah, atau klik kanan untuk membuat file dan folder baru.'}
-                </td>
-              </tr>
-            )}
-            {items.map((e) => {
-              const cut = clip?.mode === 'cut' && clip.dir === path && clip.names.includes(e.name);
-              return (
-                <tr
-                  key={e.name}
-                  onContextMenu={(ev) => onRowContext(ev, e)}
-                  onDoubleClick={() => undefined}
-                  className={`transition-colors ${selected.has(e.name) ? 'bg-blue-50/70' : 'hover:bg-slate-50/70'} ${cut ? 'opacity-50' : ''}`}
-                >
-                  <td className="px-4 py-2.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`Pilih ${e.name}`}
-                      checked={selected.has(e.name)}
-                      onChange={() => toggle(e.name)}
-                    />
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      className="inline-flex max-w-full items-center gap-2 text-left font-medium text-navy hover:underline"
-                      title={kindOf(e) === 'text' ? 'Klik untuk mengedit' : 'Klik untuk membuka'}
-                      onClick={(ev) => (ev.ctrlKey || ev.metaKey ? toggle(e.name) : open(e))}
-                    >
-                      <EntryIcon e={e} />
-                      <span className="truncate">{e.name}</span>
-                    </button>
-                  </td>
-                  <td className="px-4 py-2.5 text-slate-600">
-                    {e.type === 'dir' ? '-' : formatBytes(e.size)}
-                  </td>
-                  <td className="hidden px-4 py-2.5 font-mono text-xs md:table-cell">{e.mode}</td>
-                  <td className="px-4 py-2.5 text-slate-600">{formatTime(e.mtime)}</td>
-                  <td className="px-2 py-2.5">
-                    <button
-                      type="button"
-                      aria-label={`Menu ${e.name}`}
-                      className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-navy"
-                      onClick={(ev) => {
-                        if (!selected.has(e.name)) setSelected(new Set([e.name]));
-                        openMenuBelow(ev.currentTarget, entryMenu(e));
-                      }}
-                    >
-                      <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-                    </button>
+              )}
+              {list.data && items.length === 0 && (
+                <tr>
+                  <td colSpan={colSpan + 1} className="px-4 py-14">
+                    <div className="mx-auto flex max-w-sm flex-col items-center text-center">
+                      <span
+                        aria-hidden="true"
+                        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400"
+                      >
+                        <FolderOpen className="h-7 w-7" />
+                      </span>
+                      <p className="mt-3 font-medium text-slate-800">
+                        {filter
+                          ? `Tidak ada yang cocok dengan "${filter}"`
+                          : hiddenCount > 0 && !prefs.showHidden
+                            ? 'Hanya ada file tersembunyi'
+                            : 'Folder ini kosong'}
+                      </p>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {filter
+                          ? 'Coba kata kunci lain, atau hapus pencarian.'
+                          : hiddenCount > 0 && !prefs.showHidden
+                            ? `Ada ${hiddenCount} file tersembunyi. Nyalakan "Tampilkan file tersembunyi" di pengaturan (ikon roda gigi).`
+                            : 'Seret file ke sini untuk mengunggah, atau mulai dari tombol di bawah.'}
+                      </p>
+                      {!filter && !(hiddenCount > 0 && !prefs.showHidden) && (
+                        <div className="mt-4 flex flex-wrap justify-center gap-2">
+                          <Button
+                            icon={<Upload className="h-4 w-4" />}
+                            onClick={() => fileInput.current?.click()}
+                          >
+                            Unggah file
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            icon={<FolderPlus className="h-4 w-4" />}
+                            onClick={() => {
+                              setName('');
+                              setDialog({ kind: 'mkdir' });
+                            }}
+                          >
+                            Folder baru
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              )}
+              {items.map((e) => {
+                const cut =
+                  clip?.mode === 'cut' && clip.dir === path && clip.names.includes(e.name);
+                const sel = selected.has(e.name);
+                return (
+                  <tr
+                    key={e.name}
+                    onContextMenu={(ev) => onRowContext(ev, e)}
+                    className={`group transition-colors ${sel ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'} ${cut ? 'opacity-50' : ''}`}
+                  >
+                    <td className="px-4 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih ${e.name}`}
+                        checked={sel}
+                        onChange={() => toggle(e.name)}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <button
+                        type="button"
+                        className="flex max-w-full items-center gap-3 text-left"
+                        title={kindOf(e) === 'text' ? 'Klik untuk mengedit' : 'Klik untuk membuka'}
+                        onClick={(ev) => (ev.ctrlKey || ev.metaKey ? toggle(e.name) : open(e))}
+                      >
+                        <EntryIcon e={e} />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-slate-900 group-hover:text-navy">
+                            {e.name}
+                          </span>
+                          <span className="block truncate text-xs text-slate-500 sm:hidden">
+                            {e.type === 'dir' ? 'Folder' : formatBytes(e.size)} ·{' '}
+                            {formatTime(e.mtime)}
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="hidden px-4 py-2 text-slate-600 sm:table-cell">
+                      {e.type === 'dir' ? '-' : formatBytes(e.size)}
+                    </td>
+                    <td className="hidden px-4 py-2 font-mono text-xs text-slate-500 lg:table-cell">
+                      {e.mode}
+                    </td>
+                    <td className="hidden px-4 py-2 text-slate-600 md:table-cell">
+                      {formatTime(e.mtime)}
+                    </td>
+                    <td className="px-2 py-2">
+                      <button
+                        type="button"
+                        aria-label={`Menu ${e.name}`}
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-navy focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                        onClick={(ev) => {
+                          if (!selected.has(e.name)) setSelected(new Set([e.name]));
+                          openMenuBelow(ev.currentTarget, entryMenu(e));
+                        }}
+                      >
+                        <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {list.data && items.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-xs text-slate-500">
+            <span>
+              {dirCount} folder · {fileCount} file
+              {totalSize > 0 ? ` · ${formatBytes(totalSize)}` : ''}
+            </span>
+            <span className="hidden sm:inline">Seret file ke sini untuk mengunggah</span>
+          </div>
+        )}
       </div>
       {list.data?.truncated && (
         <p className="mt-2">
@@ -1117,6 +1275,21 @@ export function FilesPage() {
       </p>
 
       <OperationLog vmId={vmId} />
+
+      <UploadTray items={uploads} onCancel={cancelUpload} onClear={() => setUploads([])} />
+      {conflict && (
+        <ConflictDialog
+          key={conflict.kind}
+          title={conflict.kind === 'upload' ? 'File sudah ada' : 'Nama sudah dipakai di tujuan'}
+          conflicts={conflict.conflicts}
+          onCancel={() => setConflict(null)}
+          onResolve={(choices) =>
+            conflict.kind === 'upload'
+              ? resolveUpload(conflict.files, choices)
+              : resolvePaste(conflict.clip, conflict.conflicts, choices)
+          }
+        />
+      )}
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />

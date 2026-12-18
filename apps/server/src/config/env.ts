@@ -80,6 +80,8 @@ const schema = z.object({
   VM_CHECK_INTERVAL_SEC: z.coerce.number().int().min(0).max(3600).default(60),
   /** Batas ukuran satu upload file/SQL/source code (MB). */
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(10240).default(512),
+  /** Batas ukuran satu file yang diunggah lewat File Manager (MB); di-stream ke VM, tidak ditampung di memori. */
+  MAX_FILE_UPLOAD_MB: z.coerce.number().int().min(1).max(51200).default(10240),
   /** Batas ukuran arsip yang diunduh langsung oleh VM saat deploy dari URL (MB). */
   MAX_URL_DEPLOY_MB: z.coerce.number().int().min(1).max(20480).default(2048),
   /**

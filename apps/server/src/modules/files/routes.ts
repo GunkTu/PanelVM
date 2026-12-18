@@ -53,7 +53,7 @@ const accountName = z.string().regex(/^[a-z_][a-z0-9_-]{0,31}$/, 'Nama user/grup
 
 export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { audit } = ctx;
-  const maxBytes = ctx.env.MAX_UPLOAD_MB * 1024 * 1024;
+  const maxBytes = ctx.env.MAX_FILE_UPLOAD_MB * 1024 * 1024;
 
   // Upload dikirim sebagai body mentah (stream), bukan multipart, agar tidak ditampung di memori.
   app.addContentTypeParser('application/octet-stream', (_req, payload, done) =>
@@ -145,7 +145,7 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
         (a, b) =>
           Number(b.type === 'dir') - Number(a.type === 'dir') || a.name.localeCompare(b.name),
       );
-      return { path, truncated: list.length > MAX_LIST, items };
+      return { path, truncated: list.length > MAX_LIST, maxUploadBytes: maxBytes, items };
     });
   });
 
@@ -295,7 +295,7 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
         throw new AppError(
           413,
           'too_large',
-          `File melebihi batas upload ${ctx.env.MAX_UPLOAD_MB} MB. Pecah file, atau unggah lewat SFTP/terminal.`,
+          `File melebihi batas upload ${ctx.env.MAX_FILE_UPLOAD_MB} MB. Pecah file, atau unggah lewat SFTP/terminal.`,
         );
       const body = req.body as Readable;
       const name = entryName.parse(baseName(q.path));
@@ -329,7 +329,7 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
                 new AppError(
                   413,
                   'too_large',
-                  `File melebihi batas upload ${ctx.env.MAX_UPLOAD_MB} MB.`,
+                  `File melebihi batas upload ${ctx.env.MAX_FILE_UPLOAD_MB} MB.`,
                 ),
               );
             cb(null, chunk);
@@ -588,9 +588,15 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
           items: z.array(remotePath).min(1).max(200),
           destDir: remotePath,
           mode: z.enum(['copy', 'move']),
+          /**
+           * Bila nama sudah ada di tujuan: `auto` (bawaan: salinan diberi nama baru, pindah ditolak), `rename`
+           * (simpan keduanya, item baru diberi nama "(salinan)"), `skip` (lewati), `replace` (timpa; hanya file).
+           */
+          conflict: z.enum(['auto', 'rename', 'skip', 'replace']).default('auto'),
         })
         .parse(req.body);
       const results: { from: string; to: string }[] = [];
+      let skipped = 0;
       await withVm(ctx, vm, async (lease) => {
         if (!(await testPath(vm, lease, '-d', b.destDir)))
           throw new AppError(
@@ -621,30 +627,49 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
               `"${name}" sudah berada di folder ini. Buka folder tujuan yang berbeda lalu tempel.`,
             );
           let targetName = name;
+          let replacing = false;
           if (await testPath(vm, lease, '-e', joinRemote(b.destDir, name))) {
-            if (b.mode === 'move')
+            const same = joinRemote(b.destDir, name) === src;
+            if (b.conflict === 'skip') {
+              skipped += 1;
+              continue;
+            }
+            if (b.conflict === 'replace' && !same) {
+              // Menimpa folder (atau folder dengan file) berisiko menghapus isinya tanpa sengaja: tidak dilayani.
+              if (isDir || (await testPath(vm, lease, '-d', joinRemote(b.destDir, name))))
+                throw new AppError(
+                  409,
+                  'replace_dir',
+                  `"${name}" adalah folder, jadi tidak bisa ditimpa. Pilih Lewati atau Simpan keduanya. ${results.length} item sebelumnya sudah diproses.`,
+                );
+              replacing = true;
+            } else if (b.mode === 'move' && b.conflict === 'auto')
               throw new AppError(
                 409,
                 'exists',
                 `"${name}" sudah ada di folder tujuan. Ganti nama salah satunya, atau hapus yang lama dulu. ${results.length} item sebelumnya sudah dipindah.`,
               );
-            let n = 1;
-            do {
-              targetName = copyName(name, n++, isDir);
-              if (n > 100)
-                throw new AppError(
-                  409,
-                  'exists',
-                  'Terlalu banyak salinan dengan nama serupa. Ganti nama dulu.',
-                );
-            } while (await testPath(vm, lease, '-e', joinRemote(b.destDir, targetName)));
+            if (!replacing) {
+              let n = 1;
+              do {
+                targetName = copyName(name, n++, isDir);
+                if (n > 100)
+                  throw new AppError(
+                    409,
+                    'exists',
+                    'Terlalu banyak salinan dengan nama serupa. Ganti nama dulu.',
+                  );
+              } while (await testPath(vm, lease, '-e', joinRemote(b.destDir, targetName)));
+            }
           }
           const to = joinRemote(b.destDir, targetName);
           try {
             await runOk(
               vm,
               lease,
-              b.mode === 'copy' ? ['cp', '-a', '--', src, to] : ['mv', '--', src, to],
+              b.mode === 'copy'
+                ? ['cp', '-a', ...(replacing ? ['--remove-destination'] : []), '--', src, to]
+                : ['mv', ...(replacing ? ['-f'] : []), '--', src, to],
               ARCHIVE_TIMEOUT_MS,
             );
           } catch (e) {
@@ -661,9 +686,11 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
       });
       rec(req, vm, userId, b.mode === 'copy' ? 'copy' : 'move', b.destDir, {
         count: results.length,
+        skipped,
+        conflict: b.conflict,
         names: results.slice(0, 5).map((r) => baseName(r.from)),
       });
-      return { ok: true, items: results };
+      return { ok: true, items: results, skipped };
     },
   );
 

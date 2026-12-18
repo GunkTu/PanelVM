@@ -162,6 +162,77 @@ describe('salin dan pindah', () => {
     expect(same.json().error).toBe('same_dir');
   });
 
+  it('bentrok nama: lewati, timpa, atau simpan keduanya', async () => {
+    reset();
+    files.add('/srv/a.txt');
+    files.add('/var/www/z.txt');
+
+    // lewati: tidak ada cp/mv untuk item yang bentrok, item lain tetap diproses
+    const skip = await paste({
+      items: ['/var/www/a.txt', '/var/www/z.txt'],
+      destDir: '/srv',
+      mode: 'copy',
+      conflict: 'skip',
+    });
+    expect(skip.statusCode).toBe(200);
+    expect(skip.json().skipped).toBe(1);
+    expect(skip.json().items).toEqual([{ from: '/var/www/z.txt', to: '/srv/z.txt' }]);
+    expect(cmds().some((c) => c.includes("'/srv/a.txt'") && c.includes("'cp'"))).toBe(false);
+
+    // timpa: salin memakai --remove-destination, pindah memakai mv -f, nama tujuan tetap
+    reset();
+    const rep = await paste({
+      items: ['/var/www/a.txt'],
+      destDir: '/srv',
+      mode: 'copy',
+      conflict: 'replace',
+    });
+    expect(rep.json().items).toEqual([{ from: '/var/www/a.txt', to: '/srv/a.txt' }]);
+    expect(
+      cmds().some((c) => c === "'cp' '-a' '--remove-destination' '--' '/var/www/a.txt' '/srv/a.txt'"),
+    ).toBe(true);
+    reset();
+    await paste({ items: ['/var/www/a.txt'], destDir: '/srv', mode: 'move', conflict: 'replace' });
+    expect(cmds().some((c) => c === "'mv' '-f' '--' '/var/www/a.txt' '/srv/a.txt'")).toBe(true);
+
+    // simpan keduanya: pindah pun diberi nama "(salinan)" alih-alih ditolak
+    reset();
+    const both = await paste({
+      items: ['/var/www/a.txt'],
+      destDir: '/srv',
+      mode: 'move',
+      conflict: 'rename',
+    });
+    expect(both.statusCode).toBe(200);
+    expect(both.json().items[0].to).toBe('/srv/a (salinan).txt');
+
+    // folder tidak boleh ditimpa
+    dirs.add('/srv/situs');
+    reset();
+    const dir = await paste({
+      items: ['/var/www/situs'],
+      destDir: '/srv',
+      mode: 'copy',
+      conflict: 'replace',
+    });
+    expect(dir.statusCode).toBe(409);
+    expect(dir.json().error).toBe('replace_dir');
+    expect(cmds().some((c) => c.includes("'cp'") || c.includes("'mv'"))).toBe(false);
+
+    // kebijakan di luar daftar ditolak
+    const bad = await paste({
+      items: ['/var/www/a.txt'],
+      destDir: '/srv',
+      mode: 'copy',
+      conflict: 'hapus-semua',
+    });
+    expect(bad.statusCode).toBe(400);
+
+    dirs.delete('/srv/situs');
+    files.delete('/srv/a.txt');
+    files.delete('/var/www/z.txt');
+  });
+
   it('folder tidak bisa dimasukkan ke dirinya sendiri; folder sistem dan tujuan tak ada ditolak', async () => {
     reset();
     const self = await paste({
