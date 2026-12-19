@@ -236,6 +236,32 @@ describe('API Tailscale', () => {
     statusOut = running;
   });
 
+  it('status TUN tersimpan: client tidak melihat Akses Remote pada CT tanpa TUN, dan muncul lagi setelah ada', async () => {
+    tunExists = false;
+    statusOut = running;
+    await call(app, owner, 'GET', url());
+    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
+      tun_ok: 0,
+    });
+    // VM biasa (bukan CT tertaut Proxmox): tidak disembunyikan karena tun bisa dimuat sendiri.
+    expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBeNull();
+    appCtx.db
+      .prepare(
+        "INSERT INTO vm_proxmox (vm_id, connection_id, node, vmid, template_vmid, kind, created_at) SELECT ?, id, 'pve1', 103, 0, 'lxc', 1 FROM proxmox_connections LIMIT 1",
+      )
+      .run(vmId);
+    const hasConn = appCtx.db.prepare('SELECT 1 AS x FROM vm_proxmox WHERE vm_id = ?').get(vmId);
+    if (hasConn)
+      expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBe(false);
+    tunExists = true;
+    await call(app, owner, 'GET', url());
+    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
+      tun_ok: 1,
+    });
+    expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBeNull();
+    appCtx.db.prepare('DELETE FROM vm_proxmox WHERE vm_id = ?').run(vmId);
+  });
+
   it('connect sebelum terpasang dijelaskan', async () => {
     installed = false;
     const r = await call(app, owner, 'POST', url('/connect'), {});

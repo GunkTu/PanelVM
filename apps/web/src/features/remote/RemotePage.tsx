@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, KeyRound, Network, Power, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Badge,
   Button,
@@ -35,6 +35,9 @@ interface Status {
 interface Power {
   available: boolean;
   kind: 'qemu' | 'lxc' | null;
+  /** Hanya untuk admin. */
+  node?: string;
+  vmid?: number;
 }
 
 const STATE: Record<Status['state'], { label: string; tone: BadgeTone }> = {
@@ -150,6 +153,11 @@ export function RemotePage() {
   });
 
   const s = status.data;
+  // Status TUN yang terbaca menentukan tampilnya menu Akses Remote untuk client; segarkan data VM bila berubah.
+  const tunSeen = s?.tun;
+  useEffect(() => {
+    if (tunSeen !== undefined) void qc.invalidateQueries({ queryKey: ['vm', vmId] });
+  }, [tunSeen, qc, vmId]);
   const copy = (t: string) =>
     void navigator.clipboard?.writeText(t).then(() => toast.show('info', 'Disalin.'));
   const ip4 = s?.ips.find((ip) => ip.includes('.'));
@@ -312,39 +320,67 @@ export function RemotePage() {
                         className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
                       >
                         {s.tun === false ? (
-                          <>
-                            <p className="font-medium">Perangkat TUN tidak ditemukan di VM ini.</p>
-                            <p className="mt-1">
-                              Tailscale butuh <code>/dev/net/tun</code>. Di CT (container) Proxmox
-                              ini harus diaktifkan dulu oleh admin (VM biasa tidak perlu). Di shell
-                              node Proxmox, ganti <code>&lt;ID&gt;</code> dengan nomor CT:
-                            </p>
-                            <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 select-all">
-                              {`echo 'lxc.cgroup2.devices.allow: c 10:200 rwm' >> /etc/pve/lxc/<ID>.conf
-echo 'lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' >> /etc/pve/lxc/<ID>.conf
-pct reboot <ID>`}
-                            </pre>
-                            {isAdmin && power.data?.kind === 'lxc' ? (
-                              <div className="mt-3">
-                                <p>
-                                  CT ini tertaut ke Proxmox, jadi panel bisa mengaktifkannya
-                                  langsung tanpa perintah manual.
-                                </p>
-                                <Button
-                                  className="mt-2"
-                                  loading={enableTun.isPending}
-                                  onClick={() => setConfirm('tun')}
-                                >
-                                  Aktifkan TUN dan restart CT
-                                </Button>
-                              </div>
-                            ) : (
-                              <p className="mt-2">
-                                Setelah CT menyala lagi, klik Hubungkan. CT yang dibuat lewat panel
-                                sudah otomatis punya TUN.
+                          !isAdmin ? (
+                            <>
+                              <p className="font-medium">Akses Remote belum siap untuk VM ini.</p>
+                              <p className="mt-1">
+                                Perangkat TUN belum diaktifkan oleh admin. Hubungi admin dan minta
+                                TUN diaktifkan untuk VM ini; setelah itu Akses Remote bisa dipakai.
                               </p>
-                            )}
-                          </>
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-medium">Perangkat TUN belum aktif di CT ini.</p>
+                              <p className="mt-1">
+                                Tailscale butuh <code>/dev/net/tun</code>. Proxmox hanya mengizinkan{' '}
+                                <code>root@pam</code> (bukan token API panel) mengatur perangkat CT,
+                                jadi langkah ini dijalankan sekali di <b>Shell node Proxmox</b>
+                                {power.data?.node ? (
+                                  <>
+                                    {' '}
+                                    (<code>{power.data.node}</code>)
+                                  </>
+                                ) : null}
+                                , bukan di dalam CT:
+                              </p>
+                              {power.data?.vmid ? (
+                                <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 select-all">
+                                  {`pct set ${power.data.vmid} --dev0 /dev/net/tun,mode=0666 && pct reboot ${power.data.vmid}`}
+                                </pre>
+                              ) : (
+                                <p className="mt-2">
+                                  CT ini tidak tertaut ke Proxmox lewat panel, jadi nomornya tidak
+                                  diketahui. Cari nomor CT di Proxmox (angka di samping nama CT)
+                                  lalu jalankan{' '}
+                                  <code>
+                                    pct set NOMOR --dev0 /dev/net/tun,mode=0666 &amp;&amp; pct
+                                    reboot NOMOR
+                                  </code>
+                                  .
+                                </p>
+                              )}
+                              <p className="mt-2">
+                                Setelah CT menyala lagi, buka ulang halaman ini. Menu Akses Remote
+                                otomatis tampil untuk client begitu TUN terdeteksi.
+                              </p>
+                              {power.data?.kind === 'lxc' && (
+                                <div className="mt-3">
+                                  <p>
+                                    Kalau token Anda kebetulan diizinkan, panel bisa mencoba
+                                    mengaktifkannya sendiri:
+                                  </p>
+                                  <Button
+                                    className="mt-2"
+                                    variant="ghost"
+                                    loading={enableTun.isPending}
+                                    onClick={() => setConfirm('tun')}
+                                  >
+                                    Coba aktifkan lewat panel dan restart CT
+                                  </Button>
+                                </div>
+                              )}
+                            </>
+                          )
                         ) : (
                           <>
                             <p className="font-medium">
@@ -423,7 +459,7 @@ pct reboot <ID>`}
 
       <ConfirmDialog
         open={confirm === 'tun'}
-        title="Aktifkan TUN dan restart CT?"
+        title="Coba aktifkan TUN dan restart CT?"
         message="Panel menambahkan perangkat /dev/net/tun ke konfigurasi CT ini di Proxmox, lalu me-restart CT. Terminal dan layanan di dalam CT terputus sekitar 1 menit. Tidak ada data yang dihapus."
         confirmLabel="Aktifkan dan restart"
         loading={enableTun.isPending}

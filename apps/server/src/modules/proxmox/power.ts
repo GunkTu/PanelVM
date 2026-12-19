@@ -14,6 +14,10 @@ interface Link {
   kind: 'qemu' | 'lxc';
 }
 
+/** Perintah satu baris untuk node Proxmox. vmid selalu angka dari database panel (bukan input pengguna). */
+export const tunCommand = (vmid: number): string =>
+  `pct set ${vmid} --dev0 /dev/net/tun,mode=0666 && pct reboot ${vmid}`;
+
 const params = z.object({ vmId: z.string().uuid() });
 
 /**
@@ -40,6 +44,9 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
     assertVmAccess(db, actor(req), vmId);
     const found = linkOf(vmId);
     if (!found) return { available: false, status: null, kind: null };
+    // Nomor guest hanya untuk admin (dipakai menampilkan perintah pct yang tepat).
+    const guest =
+      actor(req).role === 'admin' ? { node: found.link.node, vmid: found.link.vmid } : {};
     try {
       const s = await clientFor(ctx, found.conn).get<{ status?: string }>(
         `/nodes/${found.link.node}/${found.link.kind}/${found.link.vmid}/status/current`,
@@ -48,9 +55,10 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
         available: true,
         status: s.status === 'running' ? 'running' : 'stopped',
         kind: found.link.kind,
+        ...guest,
       };
     } catch {
-      return { available: true, status: null, kind: found.link.kind };
+      return { available: true, status: null, kind: found.link.kind, ...guest };
     }
   });
 
@@ -134,13 +142,15 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
         await client.put(`${base}/config`, { dev0: '/dev/net/tun,mode=0666' });
       } catch (e) {
         rec('fail', 'config');
-        if (e instanceof AppError) throw e;
+        // Proxmox hanya mengizinkan root@pam (bukan token API) mengatur perangkat passthrough pada CT, jadi penolakan
+        // di sini umum terjadi. Beri perintah satu baris yang tepat untuk dijalankan di Shell node.
         throw new AppError(
-          502,
-          'tun_failed',
-          'Proxmox menolak pengaturan TUN. Pastikan Proxmox 8.1 atau lebih baru dan token punya hak mengubah CT (VM.Config.Options), lalu coba lagi.',
+          409,
+          'tun_needs_root',
+          `Proxmox menolak pengaturan TUN lewat token API panel (perangkat CT hanya boleh diubah oleh root@pam). Buka Shell node "${found.link.node}" di Proxmox lalu jalankan: ${tunCommand(found.link.vmid)} Setelah CT menyala lagi, buka halaman Akses Remote ini kembali.${e instanceof AppError && e.status !== 403 ? ` Rincian: ${e.message.slice(0, 160)}` : ''}`,
         );
       }
+      db.prepare('UPDATE vms SET tun_ok = NULL WHERE id = ?').run(vmId);
       if (restart) {
         try {
           await client.post(`${base}/status/reboot`);

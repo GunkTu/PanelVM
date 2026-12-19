@@ -7,10 +7,12 @@ import {
   PVE_TOKEN_ID,
   startFakePve,
   type FakePve,
+  type FakePveOptions,
 } from './fakePve.js';
 import { call, login, makeApp, seedUser, type Client } from './helpers.js';
 
 describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
+  const pveOpts: FakePveOptions = {};
   const tls = makeCert();
   let fake: FakePve;
   let app: FastifyInstance;
@@ -22,7 +24,7 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
   let connId = '';
 
   beforeAll(async () => {
-    fake = await startFakePve(tls);
+    fake = await startFakePve(tls, pveOpts);
     const built = await makeApp();
     app = built.app;
     ctx = built.ctx;
@@ -108,6 +110,23 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it('aktifkan TUN ditolak Proxmox (token bukan root@pam): admin mendapat perintah pct yang tepat dan tidak ada reboot', async () => {
+    pveOpts.forbidConfig = 'VM.Config.Options';
+    fake.requests.length = 0;
+    const r = await call(app, admin, 'POST', `/api/vms/${ct}/power/enable-tun`, {});
+    pveOpts.forbidConfig = undefined;
+    expect(r.statusCode).toBe(409);
+    expect(r.json().error).toBe('tun_needs_root');
+    expect(r.json().message).toContain(
+      'pct set 103 --dev0 /dev/net/tun,mode=0666 && pct reboot 103',
+    );
+    expect(fake.requests.some((x) => /reboot$/.test(x.path))).toBe(false);
+    const p = (await call(app, admin, 'GET', `/api/vms/${ct}/power`)).json();
+    expect(p).toMatchObject({ kind: 'lxc', node: 'pve1', vmid: 103 });
+    const c = (await call(app, owner, 'GET', `/api/vms/${ct}/power`)).json();
+    expect(c.vmid).toBeUndefined();
+  });
+
   it('aktifkan TUN pada CT: hanya admin; config dev0 lalu reboot CT yang benar, tercatat di audit', async () => {
     fake.requests.length = 0;
     for (const c of [null, owner, other]) {
@@ -124,7 +143,7 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
     ]);
     expect(
       ctx.db.prepare("SELECT result FROM audit_logs WHERE action = 'vm.enable_tun'").all(),
-    ).toEqual([{ result: 'ok' }]);
+    ).toContainEqual({ result: 'ok' });
   });
 
   it('aktifkan TUN tanpa restart, dan menolak VM biasa atau VM tanpa tautan', async () => {

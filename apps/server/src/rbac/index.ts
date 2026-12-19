@@ -26,6 +26,8 @@ export interface VmRow {
   status: 'online' | 'offline' | 'unknown';
   modules_enabled: string;
   created_at: number;
+  /** 1 = /dev/net/tun ada, 0 = tidak ada, NULL = belum diketahui. */
+  tun_ok?: number | null;
 }
 
 export interface Actor {

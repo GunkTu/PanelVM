@@ -23,7 +23,7 @@ export interface TailscaleStatus {
   hostname: string | null;
   tailnet: string | null;
   authUrl: string | null;
-  /** Hanya saat daemon_off: apakah /dev/net/tun ada di VM (false pada CT yang belum mengaktifkan TUN). */
+  /** Apakah /dev/net/tun ada di VM (false pada CT yang belum mengaktifkan TUN). */
   tun?: boolean;
   /** Hanya saat daemon_off: beberapa baris log terakhir tailscaled untuk membantu diagnosis. */
   reason?: string | null;
@@ -108,9 +108,20 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
   const run = (vm: VmRow, lease: Lease, argv: string[], timeoutMs = 20_000): Promise<ExecResult> =>
     execRemote(lease.client, argv, { ...privOpts(vm), timeoutMs });
 
+  /** Cek /dev/net/tun dan simpan hasilnya (dipakai menyembunyikan Akses Remote dari client bila CT belum punya TUN). */
+  async function probeTun(vm: VmRow, lease: Lease): Promise<boolean> {
+    const tun = (await run(vm, lease, ['test', '-c', '/dev/net/tun'])).code === 0;
+    ctx.db
+      .prepare('UPDATE vms SET tun_ok = ? WHERE id = ? AND (tun_ok IS NULL OR tun_ok != ?)')
+      .run(tun ? 1 : 0, vm.id, tun ? 1 : 0);
+    return tun;
+  }
+
   async function readStatus(vm: VmRow, lease: Lease): Promise<TailscaleStatus> {
+    const tun = await probeTun(vm, lease);
     if ((await run(vm, lease, ['sh', '-c', 'command -v tailscale'])).code !== 0)
       return {
+        tun,
         installed: false,
         state: 'not_installed',
         ips: [],
@@ -120,7 +131,6 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
       };
     const r = await run(vm, lease, ['tailscale', 'status', '--json']);
     if (r.code !== 0 && !r.stdout.trim().startsWith('{')) {
-      const tun = (await run(vm, lease, ['test', '-c', '/dev/net/tun'])).code === 0;
       const log = await run(vm, lease, [
         'journalctl',
         '-u',
@@ -142,7 +152,7 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
         reason: log.code === 0 ? cleanLog(log.stdout) : null,
       };
     }
-    return { installed: true, ...parseStatus(r.stdout) };
+    return { installed: true, tun, ...parseStatus(r.stdout) };
   }
 
   /** Galat jelas saat tailscaled tidak mau jalan: sebut penyebab paling umum (TUN di CT) dan langkah berikutnya. */
@@ -199,6 +209,8 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
             'tailscale_missing',
             'Tailscale belum terpasang di VM ini. Klik "Pasang Tailscale" dulu.',
           );
+        // VM biasa kadang belum memuat modul tun; di CT perintah ini gagal dan tidak berpengaruh.
+        if (!cur.tun) await run(vm, lease, ['modprobe', 'tun']);
         // Setelah gagal berulang, systemd menolak start ("start request repeated too quickly") sampai direset.
         await run(vm, lease, ['systemctl', 'reset-failed', 'tailscaled']);
         await run(vm, lease, ['systemctl', 'enable', '--now', 'tailscaled']);

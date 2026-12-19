@@ -7,6 +7,7 @@ import type { JobControl } from '../jobs/service.js';
 import { testVm, vmKeyContext } from '../vms/service.js';
 import type { ProxmoxClient } from './api.js';
 import type { Inventory } from './inventory.js';
+import { tunCommand } from './power.js';
 import { bad, resolveNetwork, waitForTcp, waitTask } from './provision.js';
 
 const GIB = 1024 ** 3;
@@ -374,8 +375,9 @@ export async function provisionCt(d: ProvisionCtDeps): Promise<void> {
         log('Perangkat TUN diaktifkan (siap untuk Tailscale/VPN).\n');
       } catch (e) {
         // Bukan kegagalan fatal: CT tetap jalan, hanya Tailscale yang butuh langkah manual.
+        ctx.db.prepare('UPDATE vms SET tun_ok = 0 WHERE id = ?').run(vm.id);
         log(
-          `PERINGATAN: perangkat TUN tidak bisa diaktifkan otomatis (${e instanceof AppError ? e.message.slice(0, 160) : 'gagal'}). Biasanya karena Proxmox lebih lama dari 8.1 atau hak token kurang. CT tetap dilanjutkan; bila nanti butuh Tailscale, aktifkan manual (lihat docs/PROXMOX.md).\n`,
+          `PERINGATAN: perangkat TUN tidak bisa diaktifkan otomatis (${e instanceof AppError ? e.message.slice(0, 160) : 'gagal'}). Biasanya karena Proxmox hanya mengizinkan root@pam (bukan token API) mengatur perangkat CT, atau Proxmox lebih lama dari 8.1. CT tetap dilanjutkan. Untuk Tailscale, admin menjalankan di Shell node: ${tunCommand(vmid)} (halaman Akses Remote menampilkan perintahnya).\n`,
         );
       }
     }
