@@ -18,6 +18,8 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
   let admin: Client, owner: Client, other: Client;
   let linked = '';
   let manual = '';
+  let ct = '';
+  let connId = '';
 
   beforeAll(async () => {
     fake = await startFakePve(tls);
@@ -40,12 +42,20 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
       ).json().id as string;
     linked = await mk('vm-tertaut');
     manual = await mk('vm-manual');
+    ct = await mk('ct-tertaut');
+    connId = conn.json().id as string;
     await call(app, admin, 'PUT', `/api/vms/${linked}/assignment`, { userId: ownerU.row.id });
     ctx.db
       .prepare(
         'INSERT INTO vm_proxmox (vm_id, connection_id, node, vmid, template_vmid, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run(linked, conn.json().id, 'pve1', 101, 9000, Date.now());
+    ctx.db
+      .prepare(
+        "INSERT INTO vm_proxmox (vm_id, connection_id, node, vmid, template_vmid, kind, created_at) VALUES (?, ?, 'pve1', 103, 0, 'lxc', ?)",
+      )
+      .run(ct, connId, Date.now());
+    await call(app, admin, 'PUT', `/api/vms/${ct}/assignment`, { userId: ownerU.row.id });
   });
   afterAll(async () => {
     await app.close();
@@ -69,9 +79,9 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
 
   it('status daya: tersedia untuk VM bertaut, tidak untuk VM manual', async () => {
     const a = await call(app, owner, 'GET', `/api/vms/${linked}/power`);
-    expect(a.json()).toEqual({ available: true, status: 'running' });
+    expect(a.json()).toEqual({ available: true, status: 'running', kind: 'qemu' });
     const b = await call(app, admin, 'GET', `/api/vms/${manual}/power`);
-    expect(b.json()).toEqual({ available: false, status: null });
+    expect(b.json()).toEqual({ available: false, status: null, kind: null });
   });
 
   it('pemilik me-restart VM-nya: reboot dikirim ke node dan vmid yang benar, tercatat di audit', async () => {
@@ -95,6 +105,39 @@ describe.skipIf(!hasOpenssl)('tombol restart VM', () => {
     const r = await call(app, admin, 'POST', `/api/vms/${manual}/power/reboot`, {});
     expect(r.statusCode).toBe(409);
     expect(r.json().error).toBe('power_unavailable');
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('aktifkan TUN pada CT: hanya admin; config dev0 lalu reboot CT yang benar, tercatat di audit', async () => {
+    fake.requests.length = 0;
+    for (const c of [null, owner, other]) {
+      const r = await call(app, c, 'POST', `/api/vms/${ct}/power/enable-tun`, {});
+      expect([401, 403, 404]).toContain(r.statusCode);
+    }
+    expect(fake.requests).toHaveLength(0);
+    const r = await call(app, admin, 'POST', `/api/vms/${ct}/power/enable-tun`, {});
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ ok: true, restarted: true });
+    expect(fake.requests.map((x) => [x.method, x.path])).toEqual([
+      ['PUT', '/nodes/pve1/lxc/103/config'],
+      ['POST', '/nodes/pve1/lxc/103/status/reboot'],
+    ]);
+    expect(
+      ctx.db.prepare("SELECT result FROM audit_logs WHERE action = 'vm.enable_tun'").all(),
+    ).toEqual([{ result: 'ok' }]);
+  });
+
+  it('aktifkan TUN tanpa restart, dan menolak VM biasa atau VM tanpa tautan', async () => {
+    fake.requests.length = 0;
+    const r = await call(app, admin, 'POST', `/api/vms/${ct}/power/enable-tun`, { restart: false });
+    expect(r.json()).toEqual({ ok: true, restarted: false });
+    expect(fake.requests.map((x) => x.path)).toEqual(['/nodes/pve1/lxc/103/config']);
+    fake.requests.length = 0;
+    for (const id of [linked, manual]) {
+      const x = await call(app, admin, 'POST', `/api/vms/${id}/power/enable-tun`, {});
+      expect(x.statusCode).toBe(409);
+      expect(x.json().error).toBe('tun_unavailable');
+    }
     expect(fake.requests).toHaveLength(0);
   });
 });

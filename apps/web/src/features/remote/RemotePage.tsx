@@ -16,6 +16,7 @@ import {
 } from '../../components';
 import { api } from '../../lib/api';
 import type { Job } from '../../lib/types';
+import { useMe } from '../auth/AuthContext';
 import { useVmId } from '../layout/useVmId';
 
 interface Status {
@@ -29,6 +30,11 @@ interface Status {
   sshUser: string;
   tun?: boolean;
   reason?: string | null;
+}
+
+interface Power {
+  available: boolean;
+  kind: 'qemu' | 'lxc' | null;
 }
 
 const STATE: Record<Status['state'], { label: string; tone: BadgeTone }> = {
@@ -59,7 +65,8 @@ export function RemotePage() {
   const base = `/api/vms/${vmId}`;
   const [hostname, setHostname] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<'logout' | null>(null);
+  const [confirm, setConfirm] = useState<'logout' | 'tun' | null>(null);
+  const isAdmin = useMe().user.role === 'admin';
 
   const status = useQuery({
     queryKey: ['tailscale', vmId],
@@ -67,6 +74,14 @@ export function RemotePage() {
     // Saat menunggu login, cek tiap 3 detik agar tampilan berubah sendiri begitu pengguna selesai login.
     refetchInterval: (q) => (q.state.data?.state === 'needs_login' ? 3000 : 30_000),
     queryFn: () => api<Status>(`${base}/tailscale`),
+  });
+  // Tombol "Aktifkan TUN" hanya relevan untuk admin pada CT (LXC) yang tertaut ke Proxmox.
+  const power = useQuery({
+    queryKey: ['vm-power', vmId],
+    retry: false,
+    staleTime: 30_000,
+    enabled: isAdmin,
+    queryFn: () => api<Power & { status: string | null }>(`${base}/power`),
   });
   const set = (s: Status) => qc.setQueryData(['tailscale', vmId], s);
   const onErr = (e: Error) => toast.show('error', e.message);
@@ -95,6 +110,20 @@ export function RemotePage() {
         );
     },
     onError: onErr,
+  });
+  const enableTun = useMutation({
+    mutationFn: () => api(`${base}/power/enable-tun`, { method: 'POST', body: { restart: true } }),
+    onSuccess: () => {
+      setConfirm(null);
+      toast.show(
+        'success',
+        'TUN diaktifkan dan CT direstart. Tunggu sekitar 1 menit sampai CT menyala, lalu klik Hubungkan.',
+      );
+    },
+    onError: (e: Error) => {
+      setConfirm(null);
+      toast.show('error', e.message);
+    },
   });
   const disconnect = useMutation({
     mutationFn: () => api<Status>(`${base}/tailscale/disconnect`, { method: 'POST', body: {} }),
@@ -295,10 +324,26 @@ export function RemotePage() {
 echo 'lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' >> /etc/pve/lxc/<ID>.conf
 pct reboot <ID>`}
                             </pre>
-                            <p className="mt-2">
-                              Setelah CT menyala lagi, klik Hubungkan. CT yang dibuat lewat panel
-                              sudah otomatis punya TUN.
-                            </p>
+                            {isAdmin && power.data?.kind === 'lxc' ? (
+                              <div className="mt-3">
+                                <p>
+                                  CT ini tertaut ke Proxmox, jadi panel bisa mengaktifkannya
+                                  langsung tanpa perintah manual.
+                                </p>
+                                <Button
+                                  className="mt-2"
+                                  loading={enableTun.isPending}
+                                  onClick={() => setConfirm('tun')}
+                                >
+                                  Aktifkan TUN dan restart CT
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className="mt-2">
+                                Setelah CT menyala lagi, klik Hubungkan. CT yang dibuat lewat panel
+                                sudah otomatis punya TUN.
+                              </p>
+                            )}
                           </>
                         ) : (
                           <>
@@ -376,6 +421,15 @@ pct reboot <ID>`}
         </div>
       )}
 
+      <ConfirmDialog
+        open={confirm === 'tun'}
+        title="Aktifkan TUN dan restart CT?"
+        message="Panel menambahkan perangkat /dev/net/tun ke konfigurasi CT ini di Proxmox, lalu me-restart CT. Terminal dan layanan di dalam CT terputus sekitar 1 menit. Tidak ada data yang dihapus."
+        confirmLabel="Aktifkan dan restart"
+        loading={enableTun.isPending}
+        onConfirm={() => enableTun.mutate()}
+        onCancel={() => setConfirm(null)}
+      />
       <ConfirmDialog
         open={confirm === 'logout'}
         title="Keluar dari akun Tailscale?"

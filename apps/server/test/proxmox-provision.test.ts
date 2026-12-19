@@ -757,7 +757,7 @@ describe.skipIf(!hasOpenssl)('membuat CT (LXC) dari panel (Proxmox dan SSH tirua
     // tombol daya: status dan reboot lewat /lxc/, bukan /qemu/
     fake.requests.length = 0;
     const st = await call(app, admin, 'GET', `/api/vms/${vmId}/power`);
-    expect(st.json()).toEqual({ available: true, status: 'running' });
+    expect(st.json()).toEqual({ available: true, status: 'running', kind: 'lxc' });
     await call(app, admin, 'POST', `/api/vms/${vmId}/power/reboot`);
     expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
       'GET /nodes/pve1/lxc/200/status/current',

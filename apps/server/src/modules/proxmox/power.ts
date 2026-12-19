@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { actor, requireActive } from '../../auth/plugin.js';
+import { actor, requireActive, requireAdmin } from '../../auth/plugin.js';
 import type { Ctx } from '../../context.js';
 import { AppError } from '../../errors.js';
 import { rateLimit } from '../../ratelimit.js';
@@ -39,14 +39,18 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { vmId } = params.parse(req.params);
     assertVmAccess(db, actor(req), vmId);
     const found = linkOf(vmId);
-    if (!found) return { available: false, status: null };
+    if (!found) return { available: false, status: null, kind: null };
     try {
       const s = await clientFor(ctx, found.conn).get<{ status?: string }>(
         `/nodes/${found.link.node}/${found.link.kind}/${found.link.vmid}/status/current`,
       );
-      return { available: true, status: s.status === 'running' ? 'running' : 'stopped' };
+      return {
+        available: true,
+        status: s.status === 'running' ? 'running' : 'stopped',
+        kind: found.link.kind,
+      };
     } catch {
-      return { available: true, status: null };
+      return { available: true, status: null, kind: found.link.kind };
     }
   });
 
@@ -90,6 +94,63 @@ export function powerRoutes(app: FastifyInstance, ctx: Ctx): void {
         result: 'ok',
       });
       return { ok: true };
+    },
+  );
+
+  /**
+   * Aktifkan perangkat TUN (untuk Tailscale/VPN) pada CT yang sudah ada. Hanya admin, hanya CT (LXC) yang tertaut ke
+   * Proxmox. Perubahan baru berlaku setelah CT di-restart; dengan `restart: true` panel me-reboot CT sekalian
+   * (reboot biasa, bukan stop paksa).
+   */
+  app.post(
+    '/api/vms/:vmId/power/enable-tun',
+    { config: rateLimit(5), onRequest: [requireActive, requireAdmin] },
+    async (req) => {
+      const { vmId } = params.parse(req.params);
+      const { restart } = z.object({ restart: z.boolean().default(true) }).parse(req.body ?? {});
+      const user = actor(req);
+      const vm = assertVmAccess(db, user, vmId);
+      const found = linkOf(vmId);
+      if (!found || found.link.kind !== 'lxc') {
+        throw new AppError(
+          409,
+          'tun_unavailable',
+          'Hanya CT (LXC) yang dibuat lewat panel yang bisa diaktifkan TUN dari sini. Untuk VM biasa TUN tidak perlu diatur. Untuk CT yang didaftarkan manual, aktifkan lewat shell node Proxmox (lihat docs/PROXMOX.md).',
+        );
+      }
+      const client = clientFor(ctx, found.conn);
+      const base = `/nodes/${found.link.node}/lxc/${found.link.vmid}`;
+      const rec = (result: 'ok' | 'fail', step: string) =>
+        audit.record({
+          userId: user.id,
+          vmId,
+          ip: req.ip,
+          action: 'vm.enable_tun',
+          target: vm.name,
+          result,
+          meta: { step, restart },
+        });
+      try {
+        await client.put(`${base}/config`, { dev0: '/dev/net/tun,mode=0666' });
+      } catch (e) {
+        rec('fail', 'config');
+        if (e instanceof AppError) throw e;
+        throw new AppError(
+          502,
+          'tun_failed',
+          'Proxmox menolak pengaturan TUN. Pastikan Proxmox 8.1 atau lebih baru dan token punya hak mengubah CT (VM.Config.Options), lalu coba lagi.',
+        );
+      }
+      if (restart) {
+        try {
+          await client.post(`${base}/status/reboot`);
+        } catch (e) {
+          rec('fail', 'reboot');
+          throw e;
+        }
+      }
+      rec('ok', restart ? 'config+reboot' : 'config');
+      return { ok: true, restarted: restart };
     },
   );
 }
