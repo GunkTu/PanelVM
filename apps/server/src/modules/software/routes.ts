@@ -30,6 +30,7 @@ const installBody = z.object({
     'python',
     'fail2ban',
     'tailscale',
+    'cloudflared',
   ]),
   version: z.string().max(8).optional(),
   extensions: z.array(z.enum(PHP_OPTIONAL_EXTENSIONS)).max(10).optional(),

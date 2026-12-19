@@ -6,7 +6,14 @@ export const apacheEnabled = (domain: string): string =>
   `/etc/apache2/sites-enabled/${domain}.conf`;
 
 /** Modul Apache yang dibutuhkan situs (PHP-FPM lewat proxy_fcgi, .htaccess lewat rewrite). */
-export const APACHE_MODULES = ['rewrite', 'proxy', 'proxy_fcgi', 'setenvif', 'headers'] as const;
+export const APACHE_MODULES = [
+  'rewrite',
+  'proxy',
+  'proxy_fcgi',
+  'setenvif',
+  'headers',
+  'remoteip',
+] as const;
 
 /**
  * Konfigurasi VirtualHost Apache. Semua nilai (domain, versi PHP, folder dokumen) sudah divalidasi regex ketat
@@ -35,6 +42,10 @@ export function apacheConf(
   return `<VirtualHost *:80>
     ServerName ${domain}
     DocumentRoot ${root}
+
+    # IP pengunjung asli bila lewat proxy di jaringan privat (NPM/Cloudflare lewat X-Forwarded-For).
+    RemoteIPHeader X-Forwarded-For
+    RemoteIPInternalProxy 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
 
     <Directory ${siteRoot(domain)}>
         Options -Indexes +FollowSymLinks

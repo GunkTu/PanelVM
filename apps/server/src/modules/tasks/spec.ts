@@ -195,6 +195,7 @@ export function proxyConf(domain: string, port: number): string {
     client_max_body_size 64M;
 
     # IP pengunjung asli bila lewat proxy di jaringan privat (NPM/Cloudflare lewat X-Forwarded-For).
+    set_real_ip_from 127.0.0.0/8;
     set_real_ip_from 10.0.0.0/8;
     set_real_ip_from 172.16.0.0/12;
     set_real_ip_from 192.168.0.0/16;

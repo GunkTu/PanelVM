@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Info, X, XCircle } from 'lucide-react';
 import {
   createContext,
   useCallback,
@@ -42,6 +42,14 @@ const styles: Record<ToastKind, { box: string; icon: ReactNode }> = {
   },
 };
 
+/** Judul singkat di atas pesan agar jenis pemberitahuan langsung jelas. */
+const HEADINGS: Record<ToastKind, string> = {
+  success: 'Berhasil',
+  error: 'Gagal: ada yang salah',
+  warning: 'Perhatian',
+  info: 'Informasi',
+};
+
 /** Sukses/info hilang otomatis. Error dan peringatan tetap sampai ditutup. */
 const AUTO_DISMISS_MS = 5000;
 
@@ -75,7 +83,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <span aria-hidden="true" className="mt-0.5 shrink-0">
               {styles[t.kind].icon}
             </span>
-            <span className="min-w-0 flex-1">{t.message}</span>
+            <span className="max-h-60 min-w-0 flex-1 overflow-y-auto">
+              <b className="block">{HEADINGS[t.kind]}</b>
+              <span className="mt-0.5 block break-words whitespace-pre-line">{t.message}</span>
+              {t.kind === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => void navigator.clipboard?.writeText(t.message)}
+                  className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium underline opacity-80 hover:opacity-100"
+                >
+                  <Copy aria-hidden="true" className="h-3 w-3" /> Salin pesan
+                </button>
+              )}
+            </span>
             <button
               type="button"
               aria-label="Tutup notifikasi"

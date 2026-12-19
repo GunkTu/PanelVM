@@ -67,6 +67,7 @@ const PAGE_TITLES: Record<string, string> = {
   sites: 'Situs Web',
   previews: 'Preview Web',
   remote: 'Akses Remote',
+  tunnel: 'Cloudflare Tunnel',
   webstats: 'Statistik Web',
   tasks: 'Jadwal & Worker',
   apps: 'App Node/Python',
@@ -259,6 +260,7 @@ export function AppLayout() {
             ['previews', 'Preview Web', Eye],
             ['webstats', 'Statistik Web', BarChart3],
             ['remote', 'Akses Remote', Network],
+            ['tunnel', 'Cloudflare Tunnel', Cloud],
             ['tasks', 'Jadwal & Worker', CalendarClock],
             ['monitoring', 'Monitoring', Activity],
             ['services', 'Service', Settings2],
@@ -278,6 +280,7 @@ export function AppLayout() {
                     apps: 'sites',
                     webstats: 'sites',
                     remote: 'software',
+                    tunnel: 'software',
                   } as Record<string, keyof Vm['modules']>
                 )[page] ?? (page as keyof Vm['modules'])
               ],

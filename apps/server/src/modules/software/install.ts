@@ -214,6 +214,44 @@ export function buildPlan(
       };
     }
 
+    case 'cloudflared': {
+      // Repositori resmi Cloudflare (pkg.cloudflare.com) berlaku untuk semua rilis Debian/Ubuntu ("any main").
+      const keyring = '/usr/share/keyrings/cloudflare-main.gpg';
+      const list = '/etc/apt/sources.list.d/cloudflared.list';
+      return {
+        steps: [
+          {
+            title: 'Periksa curl terpasang',
+            argv: [
+              'sh',
+              '-c',
+              'command -v curl >/dev/null || { echo "curl belum terpasang di VM. Pasang Alat dasar lewat menu Aplikasi dulu, lalu ulangi."; exit 1; }',
+            ],
+          },
+          { title: 'Siapkan folder keyring', argv: ['mkdir', '-p', '--', '/usr/share/keyrings'] },
+          {
+            title: 'Unduh kunci repositori Cloudflare',
+            argv: [
+              'sh',
+              '-c',
+              'curl -fsSL --proto "=https" --tlsv1.2 --max-time 60 -o "$1" https://pkg.cloudflare.com/cloudflare-main.gpg || { rc=$?; echo "Gagal mengunduh kunci dari pkg.cloudflare.com (kode curl $rc). Kode 6, 7, atau 28 = jaringan atau DNS VM bermasalah (coba: ping pkg.cloudflare.com)."; exit 1; }',
+              'sh',
+              keyring,
+            ],
+            timeoutMs: 120_000,
+          },
+          {
+            title: 'Tulis daftar sumber paket Cloudflare',
+            argv: ['tee', list],
+            stdin: `deb [signed-by=${keyring}] https://pkg.cloudflare.com/cloudflared any main\n`,
+          },
+          aptUpdate(),
+          aptInstall('Pasang cloudflared', ['cloudflared']),
+        ],
+        verifyPackages: ['cloudflared'],
+      };
+    }
+
     case 'fail2ban':
       return {
         steps: [

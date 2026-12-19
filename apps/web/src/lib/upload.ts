@@ -1,4 +1,4 @@
-import { ApiError, getCsrfToken } from './api';
+import { ApiError, explainStatus, getCsrfToken } from './api';
 
 export interface UploadProgress {
   loaded: number;
@@ -43,7 +43,7 @@ export function uploadRaw<T = unknown>(
         new ApiError(
           xhr.status,
           data?.error ?? 'unknown',
-          data?.message ?? 'Unggah gagal. Coba lagi.',
+          data?.message ?? `Unggah gagal. ${explainStatus(xhr.status)}`,
         ),
       );
     };

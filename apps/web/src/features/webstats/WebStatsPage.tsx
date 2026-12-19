@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Eye, Gauge, Globe, RefreshCw, TriangleAlert, Users, Wifi } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -252,9 +252,13 @@ export function WebStatsPage() {
     onSuccess: () =>
       toast.show(
         'success',
-        'Konfigurasi situs diperbarui. IP pengunjung asli tercatat mulai sekarang.',
+        'Konfigurasi situs diperbarui. Kunjungan baru akan mencatat IP pengunjung asli; data lama tetap IP lokal.',
       ),
-    onError: (e: Error) => toast.show('error', e.message),
+    onError: (e: Error) =>
+      toast.show(
+        'error',
+        `Konfigurasi situs gagal diperbarui otomatis: ${e.message} Coba lagi lewat tombol "Perbarui konfigurasi situs".`,
+      ),
   });
 
   const data = overview.data;
@@ -281,6 +285,16 @@ export function WebStatsPage() {
       );
   const onlyPrivateIps =
     !!active && active.topIps.length > 0 && active.topIps.every((i) => PRIVATE_IP.test(i.key));
+  // Perbarui otomatis SEKALI per situs (Nginx/Apache buatan panel) begitu terdeteksi log hanya berisi IP lokal.
+  const autoSiteId = onlyPrivateIps && active?.siteId ? active.siteId : null;
+  const mutateRewrite = rewrite.mutate;
+  useEffect(() => {
+    if (!autoSiteId) return;
+    const key = `panelvm.realip.${autoSiteId}`;
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, String(Date.now()));
+    mutateRewrite(autoSiteId);
+  }, [autoSiteId, mutateRewrite]);
   const empty =
     'Belum ada data. Log dibaca tiap beberapa menit; coba "Ambil data terbaru" setelah situs menerima kunjungan.';
 
@@ -398,10 +412,15 @@ export function WebStatsPage() {
                 IP yang tercatat semuanya IP jaringan lokal, artinya log mencatat IP proxy
                 (NPM/Cloudflare), bukan IP pengunjung asli.
                 {active?.siteId
-                  ? ' Perbarui konfigurasi situs agar IP asli dibaca dari header X-Forwarded-For.'
-                  : ''}
+                  ? ' Panel sudah memperbarui konfigurasi situs otomatis agar IP asli dibaca dari header X-Forwarded-For. Data lama tetap IP lokal; kunjungan baru akan tercatat dengan IP asli.'
+                  : ' Situs ini adalah aplikasi (Node/Python); buat ulang konfigurasinya dari halaman aplikasi agar IP asli terbaca.'}
               </p>
-              {active?.siteId && active.webServer === 'nginx' && (
+              <p className="mt-2 text-xs">
+                Bila kunjungan baru masih tercatat IP lokal: pastikan proxy (NPM) meneruskan header
+                X-Forwarded-For (bawaan NPM sudah begitu) dan pengunjung bukan dari jaringan lokal
+                Anda sendiri. Jangan tes dari dalam LAN.
+              </p>
+              {active?.siteId && (
                 <Button
                   className="mt-2"
                   size="sm"

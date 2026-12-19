@@ -17,7 +17,8 @@ export type ItemId =
   | 'nodejs'
   | 'python'
   | 'fail2ban'
-  | 'tailscale';
+  | 'tailscale'
+  | 'cloudflared';
 
 export interface CatalogItem {
   id: ItemId;
@@ -139,6 +140,13 @@ export const CATALOG: Record<ItemId, CatalogItem> = {
       'Agar VM ini bisa diakses langsung lewat alamat IP VPN (SSH, dll.) dari mana saja. Dipasang dari repositori resmi Tailscale. Sambungkan lewat menu Akses Remote.',
     packages: ['tailscale'],
     service: 'tailscaled',
+  },
+  cloudflared: {
+    id: 'cloudflared',
+    title: 'Cloudflare Tunnel (cloudflared)',
+    description:
+      'Agar situs di VM ini bisa online lewat Cloudflare Tunnel tanpa membuka port atau IP publik. Dipasang dari repositori resmi Cloudflare. Sambungkan lewat menu Cloudflare Tunnel.',
+    packages: ['cloudflared'],
   },
 };
 
