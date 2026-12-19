@@ -25,9 +25,19 @@ export interface TailscaleStatus {
   authUrl: string | null;
   /** Apakah /dev/net/tun ada di VM (false pada CT yang belum mengaktifkan TUN). */
   tun?: boolean;
+  /**
+   * Mode tailscaled yang dikonfigurasi: tun (antarmuka jaringan penuh) atau userspace (tanpa /dev/net/tun; koneksi masuk
+   * ke IP Tailscale, mis. SSH, tetap diteruskan ke VM). null = belum terpasang.
+   */
+  mode?: 'tun' | 'userspace' | null;
   /** Hanya saat daemon_off: beberapa baris log terakhir tailscaled untuk membantu diagnosis. */
   reason?: string | null;
 }
+
+const DEFAULTS_FILE = '/etc/default/tailscaled';
+/** Isi berkas opsi tailscaled (paket Debian/Ubuntu membacanya lewat systemd). Statis, tanpa input pengguna. */
+export const tailscaledDefaults = (userspace: boolean): string =>
+  `PORT="41641"\nFLAGS="${userspace ? '--tun=userspace-networking' : ''}"\n`;
 
 /** Bersihkan keluaran log untuk ditampilkan: tanpa karakter kontrol, dibatasi panjangnya. */
 export function cleanLog(raw: string, max = 500): string | null {
@@ -108,6 +118,22 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
   const run = (vm: VmRow, lease: Lease, argv: string[], timeoutMs = 20_000): Promise<ExecResult> =>
     execRemote(lease.client, argv, { ...privOpts(vm), timeoutMs });
 
+  const must = async (
+    vm: VmRow,
+    lease: Lease,
+    argv: string[],
+    what: string,
+    opts: { stdin?: string } = {},
+  ): Promise<void> => {
+    const r = await execRemote(lease.client, argv, { ...privOpts(vm), timeoutMs: 20_000, ...opts });
+    if (r.code !== 0)
+      throw new AppError(
+        422,
+        'tailscale_failed',
+        `Gagal ${what} di VM${cleanLog(r.stderr || r.stdout, 200) ? `: ${cleanLog(r.stderr || r.stdout, 200)}` : ''}. Pastikan VM online dan akun SSH panel punya hak root, lalu coba lagi.`,
+      );
+  };
+
   /** Cek /dev/net/tun dan simpan hasilnya (dipakai menyembunyikan Akses Remote dari client bila CT belum punya TUN). */
   async function probeTun(vm: VmRow, lease: Lease): Promise<boolean> {
     const tun = (await run(vm, lease, ['test', '-c', '/dev/net/tun'])).code === 0;
@@ -129,6 +155,10 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
         tailnet: null,
         authUrl: null,
       };
+    const mode: 'tun' | 'userspace' =
+      (await run(vm, lease, ['grep', '-qs', 'userspace-networking', DEFAULTS_FILE])).code === 0
+        ? 'userspace'
+        : 'tun';
     const r = await run(vm, lease, ['tailscale', 'status', '--json']);
     if (r.code !== 0 && !r.stdout.trim().startsWith('{')) {
       const log = await run(vm, lease, [
@@ -149,20 +179,19 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
         tailnet: null,
         authUrl: null,
         tun,
+        mode,
         reason: log.code === 0 ? cleanLog(log.stdout) : null,
       };
     }
-    return { installed: true, tun, ...parseStatus(r.stdout) };
+    return { installed: true, tun, mode, ...parseStatus(r.stdout) };
   }
 
-  /** Galat jelas saat tailscaled tidak mau jalan: sebut penyebab paling umum (TUN di CT) dan langkah berikutnya. */
+  /** Galat jelas saat tailscaled tidak mau jalan: sertakan log terakhir dan langkah berikutnya. */
   const daemonError = (st: TailscaleStatus): AppError =>
     new AppError(
       422,
       'tailscale_daemon_off',
-      st.tun === false
-        ? 'Layanan Tailscale tidak bisa jalan karena perangkat TUN (/dev/net/tun) tidak ada di VM ini. Ini umum di CT (container) yang belum mengaktifkan TUN. Minta admin mengaktifkannya untuk CT ini di Proxmox (lihat panduan di halaman ini), restart CT, lalu klik Hubungkan lagi.'
-        : `Layanan Tailscale (tailscaled) tidak bisa dijalankan di VM ini.${st.reason ? ` Log terakhir: ${st.reason.replace(/\s+/g, ' ').slice(-200)}` : ''} Coba klik Hubungkan lagi; bila tetap gagal, buka Terminal dan jalankan "systemctl status tailscaled" atau hubungi admin.`,
+      `Layanan Tailscale (tailscaled) tidak bisa dijalankan di VM ini (mode ${st.mode === 'userspace' ? 'tanpa TUN' : 'TUN'}).${st.reason ? ` Log terakhir: ${st.reason.replace(/\s+/g, ' ').slice(-200)}` : ''} Coba klik Hubungkan lagi; bila tetap gagal, buka Terminal dan jalankan "systemctl status tailscaled" lalu hubungi admin dengan hasilnya.`,
     );
 
   app.get(
@@ -210,10 +239,22 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
             'Tailscale belum terpasang di VM ini. Klik "Pasang Tailscale" dulu.',
           );
         // VM biasa kadang belum memuat modul tun; di CT perintah ini gagal dan tidak berpengaruh.
-        if (!cur.tun) await run(vm, lease, ['modprobe', 'tun']);
+        let tun = cur.tun === true;
+        if (!tun) {
+          await run(vm, lease, ['modprobe', 'tun']);
+          tun = await probeTun(vm, lease);
+        }
+        // Tanpa /dev/net/tun (umum di CT), jalankan tailscaled dalam mode userspace: koneksi masuk ke IP Tailscale
+        // (SSH, dll.) tetap diteruskan ke VM. Dengan TUN, pakai mode antarmuka penuh.
+        const modeChanged = (cur.mode === 'userspace') === tun;
+        if (modeChanged)
+          await must(vm, lease, ['tee', DEFAULTS_FILE], 'menulis pengaturan tailscaled', {
+            stdin: tailscaledDefaults(!tun),
+          });
         // Setelah gagal berulang, systemd menolak start ("start request repeated too quickly") sampai direset.
         await run(vm, lease, ['systemctl', 'reset-failed', 'tailscaled']);
         await run(vm, lease, ['systemctl', 'enable', '--now', 'tailscaled']);
+        if (modeChanged) await run(vm, lease, ['systemctl', 'restart', 'tailscaled']);
         // tailscaled butuh sesaat untuk siap; beri 2 kali kesempatan sebelum menyimpulkan layanan gagal jalan.
         let now = await readStatus(vm, lease);
         for (let i = 0; i < 2 && now.state === 'daemon_off'; i++) {

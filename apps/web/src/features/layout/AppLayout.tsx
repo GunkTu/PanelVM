@@ -267,9 +267,6 @@ export function AppLayout() {
           ] as const
         )
           .filter(
-            ([page]) => !(page === 'remote' && user.role !== 'admin' && vm.data.tunOk === false),
-          )
-          .filter(
             ([page]) =>
               vm.data.modules[
                 (

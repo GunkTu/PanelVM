@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, KeyRound, Network, Power, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Badge,
   Button,
@@ -29,6 +29,7 @@ interface Status {
   authUrl: string | null;
   sshUser: string;
   tun?: boolean;
+  mode?: 'tun' | 'userspace' | null;
   reason?: string | null;
 }
 
@@ -68,7 +69,7 @@ export function RemotePage() {
   const base = `/api/vms/${vmId}`;
   const [hostname, setHostname] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<'logout' | 'tun' | null>(null);
+  const [confirm, setConfirm] = useState<'logout' | null>(null);
   const isAdmin = useMe().user.role === 'admin';
 
   const status = useQuery({
@@ -114,20 +115,6 @@ export function RemotePage() {
     },
     onError: onErr,
   });
-  const enableTun = useMutation({
-    mutationFn: () => api(`${base}/power/enable-tun`, { method: 'POST', body: { restart: true } }),
-    onSuccess: () => {
-      setConfirm(null);
-      toast.show(
-        'success',
-        'TUN diaktifkan dan CT direstart. Tunggu sekitar 1 menit sampai CT menyala, lalu klik Hubungkan.',
-      );
-    },
-    onError: (e: Error) => {
-      setConfirm(null);
-      toast.show('error', e.message);
-    },
-  });
   const disconnect = useMutation({
     mutationFn: () => api<Status>(`${base}/tailscale/disconnect`, { method: 'POST', body: {} }),
     onSuccess: (s) => {
@@ -153,11 +140,6 @@ export function RemotePage() {
   });
 
   const s = status.data;
-  // Status TUN yang terbaca menentukan tampilnya menu Akses Remote untuk client; segarkan data VM bila berubah.
-  const tunSeen = s?.tun;
-  useEffect(() => {
-    if (tunSeen !== undefined) void qc.invalidateQueries({ queryKey: ['vm', vmId] });
-  }, [tunSeen, qc, vmId]);
   const copy = (t: string) =>
     void navigator.clipboard?.writeText(t).then(() => toast.show('info', 'Disalin.'));
   const ip4 = s?.ips.find((ip) => ip.includes('.'));
@@ -195,9 +177,8 @@ export function RemotePage() {
                 <h2 className="text-lg font-semibold text-navy">Pasang Tailscale</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Tailscale dipasang dari repositori resmi. Butuh <code>curl</code> (menu Aplikasi,
-                  Alat dasar). Untuk CT (container): CT buatan panel sudah mengaktifkan TUN (Proxmox
-                  8.1+), CT lama harus diaktifkan manual (docs/PROXMOX.md); di VM biasa langsung
-                  jalan.
+                  Alat dasar). Di CT (container) tanpa TUN, Tailscale otomatis berjalan dalam mode
+                  userspace (akses masuk seperti SSH tetap bisa); di VM biasa langsung jalan.
                 </p>
                 <Button
                   className="mt-4"
@@ -256,6 +237,28 @@ export function RemotePage() {
                         <code className="break-all select-all">
                           ssh {s.sshUser}@{ip4}
                         </code>
+                      </div>
+                    )}
+                    {s.mode === 'userspace' && (
+                      <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+                        <p className="font-medium">Mode tanpa TUN</p>
+                        <p className="mt-1">
+                          VM ini tidak punya <code>/dev/net/tun</code>, jadi Tailscale berjalan
+                          dalam mode userspace. SSH, web, dan layanan lain di VM ini tetap bisa
+                          dijangkau lewat IP Tailscale; memasang paket di dalam VM tidak
+                          terpengaruh. Yang tidak otomatis lewat Tailscale hanya koneksi keluar dari
+                          VM ke perangkat lain di tailnet.
+                        </p>
+                        {isAdmin && power.data?.vmid && (
+                          <p className="mt-2 text-xs">
+                            Opsional (admin) untuk mode TUN penuh: di Shell node Proxmox jalankan{' '}
+                            <code className="break-all select-all">
+                              pct set {power.data.vmid} --dev0 /dev/net/tun,mode=0666 &amp;&amp; pct
+                              reboot {power.data.vmid}
+                            </code>
+                            , lalu klik Hubungkan lagi.
+                          </p>
+                        )}
                       </div>
                     )}
                     <div className="mt-4 flex flex-wrap gap-2">
@@ -319,80 +322,13 @@ export function RemotePage() {
                         role="alert"
                         className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
                       >
-                        {s.tun === false ? (
-                          !isAdmin ? (
-                            <>
-                              <p className="font-medium">Akses Remote belum siap untuk VM ini.</p>
-                              <p className="mt-1">
-                                Perangkat TUN belum diaktifkan oleh admin. Hubungi admin dan minta
-                                TUN diaktifkan untuk VM ini; setelah itu Akses Remote bisa dipakai.
-                              </p>
-                            </>
-                          ) : (
-                            <>
-                              <p className="font-medium">Perangkat TUN belum aktif di CT ini.</p>
-                              <p className="mt-1">
-                                Tailscale butuh <code>/dev/net/tun</code>. Proxmox hanya mengizinkan{' '}
-                                <code>root@pam</code> (bukan token API panel) mengatur perangkat CT,
-                                jadi langkah ini dijalankan sekali di <b>Shell node Proxmox</b>
-                                {power.data?.node ? (
-                                  <>
-                                    {' '}
-                                    (<code>{power.data.node}</code>)
-                                  </>
-                                ) : null}
-                                , bukan di dalam CT:
-                              </p>
-                              {power.data?.vmid ? (
-                                <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100 select-all">
-                                  {`pct set ${power.data.vmid} --dev0 /dev/net/tun,mode=0666 && pct reboot ${power.data.vmid}`}
-                                </pre>
-                              ) : (
-                                <p className="mt-2">
-                                  CT ini tidak tertaut ke Proxmox lewat panel, jadi nomornya tidak
-                                  diketahui. Cari nomor CT di Proxmox (angka di samping nama CT)
-                                  lalu jalankan{' '}
-                                  <code>
-                                    pct set NOMOR --dev0 /dev/net/tun,mode=0666 &amp;&amp; pct
-                                    reboot NOMOR
-                                  </code>
-                                  .
-                                </p>
-                              )}
-                              <p className="mt-2">
-                                Setelah CT menyala lagi, buka ulang halaman ini. Menu Akses Remote
-                                otomatis tampil untuk client begitu TUN terdeteksi.
-                              </p>
-                              {power.data?.kind === 'lxc' && (
-                                <div className="mt-3">
-                                  <p>
-                                    Kalau token Anda kebetulan diizinkan, panel bisa mencoba
-                                    mengaktifkannya sendiri:
-                                  </p>
-                                  <Button
-                                    className="mt-2"
-                                    variant="ghost"
-                                    loading={enableTun.isPending}
-                                    onClick={() => setConfirm('tun')}
-                                  >
-                                    Coba aktifkan lewat panel dan restart CT
-                                  </Button>
-                                </div>
-                              )}
-                            </>
-                          )
-                        ) : (
-                          <>
-                            <p className="font-medium">
-                              Layanan tailscaled belum jalan, padahal TUN sudah ada.
-                            </p>
-                            <p className="mt-1">
-                              Klik Hubungkan agar panel mencoba menyalakannya. Bila gagal, pesan
-                              penyebabnya akan tampil. Anda juga bisa mengecek lewat Terminal:{' '}
-                              <code>systemctl status tailscaled</code>.
-                            </p>
-                          </>
-                        )}
+                        <p className="font-medium">Layanan tailscaled belum jalan.</p>
+                        <p className="mt-1">
+                          Klik Hubungkan agar panel menyalakannya. Bila VM tidak punya{' '}
+                          <code>/dev/net/tun</code> (umum di CT), panel otomatis memakai mode tanpa
+                          TUN. Kalau tetap gagal, penyebabnya tampil sebagai pesan error. Anda juga
+                          bisa mengecek lewat Terminal: <code>systemctl status tailscaled</code>.
+                        </p>
                         {s.reason && (
                           <pre className="mt-2 overflow-x-auto rounded-lg bg-white/70 p-2 text-xs whitespace-pre-wrap">
                             {s.reason}
@@ -457,15 +393,6 @@ export function RemotePage() {
         </div>
       )}
 
-      <ConfirmDialog
-        open={confirm === 'tun'}
-        title="Coba aktifkan TUN dan restart CT?"
-        message="Panel menambahkan perangkat /dev/net/tun ke konfigurasi CT ini di Proxmox, lalu me-restart CT. Terminal dan layanan di dalam CT terputus sekitar 1 menit. Tidak ada data yang dihapus."
-        confirmLabel="Aktifkan dan restart"
-        loading={enableTun.isPending}
-        onConfirm={() => enableTun.mutate()}
-        onCancel={() => setConfirm(null)}
-      />
       <ConfirmDialog
         open={confirm === 'logout'}
         title="Keluar dari akun Tailscale?"

@@ -89,12 +89,14 @@ let statusOut = running;
 let daemonOff = false;
 let tunExists = true;
 let upExit = 0;
+let userspaceFile = false;
 const fake = await startFakeSsh({
   execLog,
   execExit: (c) => {
     if (/command -v tailscale/.test(c)) return installed ? 0 : 1;
     if (/'tailscale' 'status' '--json'/.test(c)) return daemonOff ? 1 : 0;
     if (/'test' '-c' '\/dev\/net\/tun'/.test(c)) return tunExists ? 0 : 1;
+    if (/'grep' '-qs' 'userspace-networking'/.test(c)) return userspaceFile ? 0 : 1;
     if (/'tailscale' 'up'/.test(c)) return upExit;
     return 0;
   },
@@ -198,19 +200,44 @@ describe('API Tailscale', () => {
     }
   });
 
-  it('layanan mati tanpa /dev/net/tun (CT): status memberi tahu TUN hilang dan connect menjelaskan langkahnya', async () => {
-    daemonOff = true;
+  it('tanpa /dev/net/tun (CT): connect memakai mode userspace dan menulis pengaturan tailscaled', async () => {
     tunExists = false;
-    const st = (await call(app, owner, 'GET', url())).json();
-    expect(st).toMatchObject({ state: 'daemon_off', tun: false });
-    expect(st.reason).toContain('tailscale0');
+    statusOut = needsLogin;
+    userspaceFile = false;
+    execLog.length = 0;
     const r = await call(app, owner, 'POST', url('/connect'), {});
-    expect(r.statusCode).toBe(422);
-    expect(r.json().error).toBe('tailscale_daemon_off');
-    expect(r.json().message).toContain('/dev/net/tun');
-    expect(r.json().message).toContain('Proxmox');
-    daemonOff = false;
+    expect(r.statusCode).toBe(200);
+    const write = execLog.find((e) => e.command.includes("'tee' '/etc/default/tailscaled'"))!;
+    expect(write.stdin).toBe('PORT="41641"\nFLAGS="--tun=userspace-networking"\n');
+    const c = cmds();
+    expect(c.some((x) => x.includes("'modprobe' 'tun'"))).toBe(true);
+    expect(c.some((x) => x.includes("'restart' 'tailscaled'"))).toBe(true);
+    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
+      tun_ok: 0,
+    });
+    // Sudah userspace dan TUN tetap tidak ada: tidak menulis ulang atau restart.
+    userspaceFile = true;
+    execLog.length = 0;
+    await call(app, owner, 'POST', url('/connect'), {});
+    expect(cmds().some((x) => x.includes('/etc/default/tailscaled') && x.includes("'tee'"))).toBe(
+      false,
+    );
+    expect(cmds().some((x) => x.includes("'restart' 'tailscaled'"))).toBe(false);
+    expect((await call(app, owner, 'GET', url())).json().mode).toBe('userspace');
+  });
+
+  it('TUN tersedia kembali: mode dikembalikan ke TUN penuh', async () => {
     tunExists = true;
+    userspaceFile = true;
+    statusOut = needsLogin;
+    execLog.length = 0;
+    await call(app, owner, 'POST', url('/connect'), {});
+    const write = execLog.find((e) => e.command.includes("'tee' '/etc/default/tailscaled'"))!;
+    expect(write.stdin).toBe('PORT="41641"\nFLAGS=""\n');
+    userspaceFile = false;
+    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
+      tun_ok: 1,
+    });
   });
 
   it('layanan mati padahal TUN ada: pesan memuat log terakhir; up yang gagal dilaporkan', async () => {
@@ -234,32 +261,6 @@ describe('API Tailscale', () => {
     expect((await call(app, owner, 'POST', url('/connect'), {})).statusCode).toBe(200);
     upExit = 0;
     statusOut = running;
-  });
-
-  it('status TUN tersimpan: client tidak melihat Akses Remote pada CT tanpa TUN, dan muncul lagi setelah ada', async () => {
-    tunExists = false;
-    statusOut = running;
-    await call(app, owner, 'GET', url());
-    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
-      tun_ok: 0,
-    });
-    // VM biasa (bukan CT tertaut Proxmox): tidak disembunyikan karena tun bisa dimuat sendiri.
-    expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBeNull();
-    appCtx.db
-      .prepare(
-        "INSERT INTO vm_proxmox (vm_id, connection_id, node, vmid, template_vmid, kind, created_at) SELECT ?, id, 'pve1', 103, 0, 'lxc', 1 FROM proxmox_connections LIMIT 1",
-      )
-      .run(vmId);
-    const hasConn = appCtx.db.prepare('SELECT 1 AS x FROM vm_proxmox WHERE vm_id = ?').get(vmId);
-    if (hasConn)
-      expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBe(false);
-    tunExists = true;
-    await call(app, owner, 'GET', url());
-    expect(appCtx.db.prepare('SELECT tun_ok FROM vms WHERE id = ?').get(vmId)).toEqual({
-      tun_ok: 1,
-    });
-    expect((await call(app, owner, 'GET', `/api/vms/${vmId}`)).json().tunOk).toBeNull();
-    appCtx.db.prepare('DELETE FROM vm_proxmox WHERE vm_id = ?').run(vmId);
   });
 
   it('connect sebelum terpasang dijelaskan', async () => {

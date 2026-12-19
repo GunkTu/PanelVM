@@ -17,22 +17,9 @@ export interface PublicVm {
   hostKeyApproved: boolean;
   modules: ModulesEnabled;
   createdAt: number;
-  /**
-   * false = CT (LXC) tertaut Proxmox yang diketahui belum punya /dev/net/tun, jadi Akses Remote disembunyikan untuk
-   * client. null = tidak relevan atau belum diketahui.
-   */
-  tunOk: boolean | null;
   /** Hanya untuk admin. */
   publicKey?: string;
   assignedTo?: { id: string; email: string } | null;
-}
-
-/** TUN diketahui tidak ada DAN VM ini adalah CT (LXC) buatan panel (VM biasa bisa memuat modul tun sendiri). */
-function tunKnownMissing(ctx: Ctx, vm: VmRow): boolean {
-  if (vm.tun_ok !== 0) return false;
-  const k = ctx.db.prepare('SELECT kind FROM vm_proxmox WHERE vm_id = ?').get(vm.id) as
-    { kind: string } | undefined;
-  return k?.kind === 'lxc';
 }
 
 export function toPublicVm(ctx: Ctx, vm: VmRow, forAdmin: boolean): PublicVm {
@@ -47,7 +34,6 @@ export function toPublicVm(ctx: Ctx, vm: VmRow, forAdmin: boolean): PublicVm {
     hostKeyApproved: vm.host_key_fingerprint !== null,
     modules: parseModules(vm.modules_enabled),
     createdAt: vm.created_at,
-    tunOk: tunKnownMissing(ctx, vm) ? false : null,
   };
   if (!forAdmin) return base;
   const owner = ctx.db

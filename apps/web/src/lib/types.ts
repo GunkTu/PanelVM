@@ -39,8 +39,6 @@ export interface Vm {
   hostKeyApproved: boolean;
   modules: Modules;
   createdAt: number;
-  /** false = CT tanpa /dev/net/tun (Akses Remote disembunyikan untuk client). */
-  tunOk?: boolean | null;
   publicKey?: string;
   assignedTo?: { id: string; email: string } | null;
 }
