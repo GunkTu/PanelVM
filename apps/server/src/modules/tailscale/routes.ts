@@ -199,6 +199,8 @@ export function tailscaleRoutes(app: FastifyInstance, ctx: Ctx): void {
             'tailscale_missing',
             'Tailscale belum terpasang di VM ini. Klik "Pasang Tailscale" dulu.',
           );
+        // Setelah gagal berulang, systemd menolak start ("start request repeated too quickly") sampai direset.
+        await run(vm, lease, ['systemctl', 'reset-failed', 'tailscaled']);
         await run(vm, lease, ['systemctl', 'enable', '--now', 'tailscaled']);
         // tailscaled butuh sesaat untuk siap; beri 2 kali kesempatan sebelum menyimpulkan layanan gagal jalan.
         let now = await readStatus(vm, lease);

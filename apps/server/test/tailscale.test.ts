@@ -215,9 +215,15 @@ describe('API Tailscale', () => {
 
   it('layanan mati padahal TUN ada: pesan memuat log terakhir; up yang gagal dilaporkan', async () => {
     daemonOff = true;
+    execLog.length = 0;
     const r = await call(app, owner, 'POST', url('/connect'), {});
     expect(r.statusCode).toBe(422);
     expect(r.json().message).toContain('Log terakhir');
+    const c = cmds();
+    expect(c.findIndex((x) => x.includes("'reset-failed'"))).toBeGreaterThanOrEqual(0);
+    expect(c.findIndex((x) => x.includes("'reset-failed'"))).toBeLessThan(
+      c.findIndex((x) => x.includes("'--now'")),
+    );
     daemonOff = false;
     statusOut = JSON.stringify({ BackendState: 'Stopped' });
     upExit = 1;
