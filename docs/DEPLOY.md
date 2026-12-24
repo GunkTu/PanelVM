@@ -224,3 +224,28 @@ Tombol **Salin ke AWS** (menu Website, khusus admin) mengirim salinan sebuah sit
 - Hanya MySQL/MariaDB. PostgreSQL dan aplikasi Python belum didukung kontrak penerima; dialog memberi peringatan.
 - Kunci privat SSH AWS terenkripsi AES-256-GCM dan ikut `rotate-key`.
 
+
+### Tarik dari AWS (kembali ke rumah)
+
+Menu **Kelola** situs dan aplikasi Node punya **Tarik dari AWS...** (khusus admin). Dipakai setelah perbaikan rumah selesai, saat situs masih dialihkan ke AWS dan client menambah data di sana. Ini **bukan sinkron dua arah**: AWS adalah sumber kebenaran selama situs itu melayani pengunjung di sana, jadi database CT **ditimpa** dengan dump dari AWS dan berkas yang dipilih menimpa berkas bernama sama. Tidak ada penggabungan (merge). Kontrak perintah di sisi AWS ada di [PROMPT-AGENT-AWS-TARIK.md](PROMPT-AGENT-AWS-TARIK.md) (`tarik-info`, `tarik-mulai`, `tarik-db`, `tarik-berkas`, `tarik-selesai`, `tarik-batal`). **[belum diuji dengan penerima AWS dan CT nyata]**: tes memakai penerima dan CT tiruan, dan penerima asli perlu diperbarui lebih dulu (tanpa itu dialog menampilkan "penerima belum mendukung perintah tarik").
+
+**Urutan yang disarankan**
+
+1. Pastikan CT di rumah sudah sehat dan DNS situs **masih ke AWS**.
+2. Buka dialog. Pratinjau menampilkan keadaan situs di AWS, jumlah baris per tabel (AWS dibanding CT, supaya terlihat seberapa banyak data yang masuk selama di AWS), dan jumlah berkas di folder yang dipilih. Bila CT punya baris **lebih banyak** daripada AWS di suatu tabel, dialog memperingatkan bahwa baris itu akan hilang.
+3. Pilih database CT yang ditimpa, folder unggahan (bawaan `storage/app` untuk Laravel; hanya berkas yang berubah sejak salinan sukses terakhir), biarkan **Bekukan situs di AWS** tercentang, ketik domain situs, lalu tekan **Tarik dan timpa data di CT**.
+4. Setelah job selesai, cek situs di CT, lalu alihkan DNS ke rumah lewat tombol **Kembalikan ke rumah** di panel AWS. Situs di AWS tetap dalam mode pemeliharaan sampai itu dilakukan (tidak lepas sendiri, supaya data baru tidak masuk ke AWS setelah rumah ditimpa).
+
+**Yang dilakukan job (dan urutannya sengaja begini)**
+
+- Hanya diizinkan bila `status` AWS menunjukkan situs **aktif** di AWS. Bila DNS masih ke rumah, data CT adalah yang terbaru dan penarikan ditolak sebelum membekukan atau mengubah apa pun.
+- Membekukan situs di AWS (bila dicentang), lalu menerima dump dan arsip berkas ke **berkas sementara di CT** (`/var/tmp/panelvm-tarik`, 0700 milik root, nama acak buatan panel). Tiap aliran diverifikasi penuh: exit code dan trailer dari AWS, jumlah byte, **SHA-256** yang dihitung panel, ukuran di CT, dan `gzip -t`. Selama langkah ini **belum ada yang berubah di CT**.
+- Dump diperiksa saat mengalir oleh penjaga kewajaran: dump yang memuat `USE`, `CREATE/DROP DATABASE`, `GRANT`, `CREATE USER`, `SET GLOBAL`, `INTO OUTFILE`, `LOAD_FILE`, atau akses ke database sistem **ditolak** sebelum menyentuh CT. Baris `INSERT` tidak diperiksa, jadi isi data client tidak memicu penolakan palsu. Ini pemeriksaan kewajaran, bukan batas keamanan mutlak (lihat SECURITY.md risiko 13).
+- Baru setelah semuanya terverifikasi: cadangan database CT ke `/var/backups/panelvm/<db>-sebelum-tarik-<waktu>.sql.gz` (0600, **tidak dihapus otomatis**; hapus manual bila sudah yakin), ekstraksi berkas, lalu impor database. Berkas diekstrak **sebagai `www-data`** (hak yang sama dengan aplikasinya) hanya untuk folder yang dipilih, dengan `--no-same-owner`. Berkas dimiliki user lain (mis. root) akan gagal ditimpa dengan pesan yang menyebut `chown`; database belum disentuh pada saat itu.
+- Impor gagal (mis. beda versi MySQL/MariaDB): database CT **dikembalikan otomatis dari cadangan** (tabel baru dari dump yang gagal bisa tersisa), job gagal, dan situs di AWS dibuka lagi (`tarik-batal`). Bila pengembalian juga gagal, log menyebut lokasi cadangan untuk pemulihan manual.
+- Kegagalan apa pun sebelum selesai memanggil `tarik-batal`, yang membuka pembekuan di AWS dan membersihkan job. Berkas sementara di CT selalu dihapus.
+- Folder yang boleh ditarik: relatif ke folder situs, maksimal 10 folder dan 5 tingkat. Ditolak: `.env*`, `.git`, `node_modules`, `vendor`, `bootstrap/cache`, `storage/framework`, `storage/logs`. Batas 2 GB per aliran.
+
+**Keamanan dan audit**: endpoint khusus admin (dicek di server; client 403 termasuk pemilik VM), konfirmasi dengan mengetik domain dicocokkan di server, satu job per VM. Audit: `awscopy.pull-start` (siapa, situs, database, jumlah folder, "sejak", beku) dan `awscopy.pull-apply` (dicatat tepat sebelum CT diubah). Isi data, dump, dan `.env` tidak masuk log atau audit.
+
+**Batasan**: hanya MySQL/MariaDB; dump MariaDB ke MySQL 8 (atau sebaliknya) bisa gagal di collation (dialog memperingatkan bila jenisnya berbeda). Perubahan kode yang dibuat langsung di AWS tidak ikut ditarik. Berkas yang dihapus di AWS tidak dihapus di CT (arsip hanya menambah/menimpa). Aplikasi Node dengan data di luar `/var/www` atau `/srv` tidak didukung (sama dengan Salin ke AWS).

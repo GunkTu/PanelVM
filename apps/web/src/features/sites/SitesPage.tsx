@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
+  CloudDownload,
   CloudUpload,
   Database,
   FileText,
@@ -34,6 +35,7 @@ import { uploadRaw } from '../../lib/upload';
 import { useMe } from '../auth/AuthContext';
 import { AwsCopyDialog } from '../awscopy/AwsCopyDialog';
 import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
+import { AwsPullDialog } from '../awscopy/AwsPullDialog';
 import { useCopyStates } from '../awscopy/awsCopyApi';
 import { useVmId } from '../layout/useVmId';
 import { LaravelGuide } from './LaravelGuide';
@@ -127,6 +129,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const isAdmin = useMe().user.role === 'admin';
   const copyStates = useCopyStates(vmId, isAdmin);
   const [awsSite, setAwsSite] = useState<Site | null>(null);
+  const [awsPullSite, setAwsPullSite] = useState<Site | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['sites', vmId] });
   const onErr = (e: Error) => toast.show('error', e.message);
   const phpChoice = form.phpVersion || options.data?.phpVersions[0] || '';
@@ -329,6 +332,12 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
             label: 'Salin ke AWS...',
             icon: <CloudUpload className="h-4 w-4" />,
             onSelect: () => setAwsSite(s),
+          },
+          {
+            key: 'aws-pull',
+            label: 'Tarik dari AWS...',
+            icon: <CloudDownload className="h-4 w-4" />,
+            onSelect: () => setAwsPullSite(s),
           },
         ]
       : []),
@@ -1009,6 +1018,21 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           onClose={() => setAwsSite(null)}
           onStarted={(job) => {
             setJobSite(awsSite);
+            setJobId(job.id);
+          }}
+        />
+      )}
+
+      {isAdmin && awsPullSite && (
+        <AwsPullDialog
+          key={awsPullSite.id}
+          open
+          vmId={vmId}
+          kind="site"
+          id={awsPullSite.id}
+          onClose={() => setAwsPullSite(null)}
+          onStarted={(job) => {
+            setJobSite(awsPullSite);
             setJobId(job.id);
           }}
         />

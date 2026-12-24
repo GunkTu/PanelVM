@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CloudUpload, ExternalLink, FileCode2, Hexagon, Plus } from 'lucide-react';
+import { CloudDownload, CloudUpload, ExternalLink, FileCode2, Hexagon, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -17,6 +17,7 @@ import type { Job } from '../../lib/types';
 import { useMe } from '../auth/AuthContext';
 import { AwsCopyDialog } from '../awscopy/AwsCopyDialog';
 import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
+import { AwsPullDialog } from '../awscopy/AwsPullDialog';
 import { useCopyStates } from '../awscopy/awsCopyApi';
 import { ContextMenu, type MenuItem } from '../files/ContextMenu';
 import { LogModal } from '../tasks/TasksPage';
@@ -48,6 +49,7 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
   const isAdmin = useMe().user.role === 'admin';
   const copyStates = useCopyStates(vmId, isAdmin && runtime === 'node');
   const [awsTask, setAwsTask] = useState<Task | null>(null);
+  const [awsPullTask, setAwsPullTask] = useState<Task | null>(null);
 
   const node = runtime === 'node';
   const Icon = node ? Hexagon : FileCode2;
@@ -93,6 +95,12 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
             label: 'Salin ke AWS...',
             icon: <CloudUpload className="h-4 w-4" />,
             onSelect: () => setAwsTask(t),
+          },
+          {
+            key: 'aws-pull',
+            label: 'Tarik dari AWS...',
+            icon: <CloudDownload className="h-4 w-4" />,
+            onSelect: () => setAwsPullTask(t),
           },
         ]
       : []),
@@ -245,6 +253,18 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
           kind="app"
           id={awsTask.id}
           onClose={() => setAwsTask(null)}
+          onStarted={(job) => setJobId(job.id)}
+        />
+      )}
+
+      {isAdmin && awsPullTask && (
+        <AwsPullDialog
+          key={awsPullTask.id}
+          open
+          vmId={vmId}
+          kind="app"
+          id={awsPullTask.id}
+          onClose={() => setAwsPullTask(null)}
           onStarted={(job) => setJobId(job.id)}
         />
       )}
