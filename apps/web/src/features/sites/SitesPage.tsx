@@ -19,6 +19,7 @@ import {
 import {
   Badge,
   Button,
+  DropdownMenu,
   ButtonLink,
   ConfirmDialog,
   EmptyState,
@@ -41,7 +42,7 @@ import { useVmId } from '../layout/useVmId';
 import { LaravelGuide } from './LaravelGuide';
 import { LaravelSetupDialog } from './LaravelSetupDialog';
 import { SiteDatabaseDialog } from './SiteDatabaseDialog';
-import { ContextMenu, type MenuItem } from '../files/ContextMenu';
+import type { MenuItem } from '../files/ContextMenu';
 
 interface Site {
   id: string;
@@ -308,7 +309,6 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const site = dialog?.site;
   const laravel = site?.kind === 'laravel';
 
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const siteMenu = (s: Site): MenuItem[] => [
     {
       key: 'docroot',
@@ -565,7 +565,11 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Button size="sm" onClick={() => setDialog({ kind: 'deploy', site: s })}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setDialog({ kind: 'deploy', site: s })}
+              >
                 Deploy kode
               </Button>
               <ButtonLink
@@ -575,17 +579,15 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
               >
                 File
               </ButtonLink>
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-haspopup="menu"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setMenu({ x: Math.max(8, r.right - 224), y: r.bottom + 4, items: siteMenu(s) });
-                }}
-              >
-                Kelola <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
-              </Button>
+              <DropdownMenu
+                label={`Kelola ${s.domain}`}
+                items={siteMenu(s)}
+                trigger={(tp) => (
+                  <Button variant="ghost" size="sm" {...tp}>
+                    Kelola <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                )}
+              />
             </div>
           </div>
         ))}
@@ -598,10 +600,6 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           />
         )}
       </div>
-
-      {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
-      )}
 
       <Modal
         open={creating}

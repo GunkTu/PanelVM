@@ -1,16 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import { Database as DatabaseIcon, Plus, Terminal, UserPlus } from 'lucide-react';
+import {
+  Database as DatabaseIcon,
+  Download,
+  KeyRound,
+  Plus,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  Upload,
+  UserPlus,
+} from 'lucide-react';
 import {
   Badge,
   Button,
-  ButtonAnchor,
   ButtonLink,
   ConfirmDialog,
   EmptyState,
   Input,
   Modal,
   PageHeader,
+  RowActions,
   SectionTitle,
   Skeleton,
   Table,
@@ -484,36 +494,48 @@ export function DatabasesPage() {
                 { header: 'Ukuran', render: (d) => formatBytes(d.sizeBytes) },
                 {
                   header: 'Aksi',
+                  align: 'right',
+                  shrink: true,
                   render: (d) => (
-                    <div className="flex flex-wrap gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setQuery(d.name)}>
-                        Query
-                      </Button>
-                      <ButtonAnchor
-                        size="sm"
-                        href={`${base}/export?database=${encodeURIComponent(d.name)}&engine=${engine}`}
-                      >
-                        Export
-                      </ButtonAnchor>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setImportDb(d.name);
-                          setTimeout(() => fileInput.current?.click(), 0);
-                        }}
-                      >
-                        Import .sql
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="!text-error-fg"
-                        onClick={() => setDropDb(d.name)}
-                      >
-                        Hapus
-                      </Button>
-                    </div>
+                    <RowActions
+                      label={d.name}
+                      primary={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Terminal />}
+                          onClick={() => setQuery(d.name)}
+                        >
+                          Query
+                        </Button>
+                      }
+                      items={[
+                        {
+                          key: 'export',
+                          label: 'Export (.sql)',
+                          icon: <Download />,
+                          href: `${base}/export?database=${encodeURIComponent(d.name)}&engine=${engine}`,
+                          download: true,
+                        },
+                        {
+                          key: 'import',
+                          label: 'Import .sql',
+                          icon: <Upload />,
+                          onSelect: () => {
+                            setImportDb(d.name);
+                            setTimeout(() => fileInput.current?.click(), 0);
+                          },
+                        },
+                        {
+                          key: 'drop',
+                          label: 'Hapus database',
+                          icon: <Trash2 />,
+                          danger: true,
+                          separator: true,
+                          onSelect: () => setDropDb(d.name),
+                        },
+                      ]}
+                    />
                   ),
                 },
               ]}
@@ -593,35 +615,42 @@ export function DatabasesPage() {
                 },
                 {
                   header: 'Aksi',
+                  align: 'right',
+                  shrink: true,
                   render: (u) => (
-                    <div className="flex flex-wrap gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setGrant({ database: dbNames[0] ?? '', level: 'all' });
-                          setGrantFor(u);
-                        }}
-                      >
-                        Beri akses
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={resetPw.isPending}
-                        onClick={() => resetPw.mutate(u.name)}
-                      >
-                        Reset password
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="!text-error-fg"
-                        onClick={() => setDropUser(u.name)}
-                      >
-                        Hapus
-                      </Button>
-                    </div>
+                    <RowActions
+                      label={u.name}
+                      primary={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<ShieldCheck />}
+                          onClick={() => {
+                            setGrant({ database: dbNames[0] ?? '', level: 'all' });
+                            setGrantFor(u);
+                          }}
+                        >
+                          Beri akses
+                        </Button>
+                      }
+                      items={[
+                        {
+                          key: 'reset',
+                          label: 'Reset password',
+                          icon: <KeyRound />,
+                          disabled: resetPw.isPending,
+                          onSelect: () => resetPw.mutate(u.name),
+                        },
+                        {
+                          key: 'drop',
+                          label: 'Hapus user',
+                          icon: <Trash2 />,
+                          danger: true,
+                          separator: true,
+                          onSelect: () => setDropUser(u.name),
+                        },
+                      ]}
+                    />
                   ),
                 },
               ]}

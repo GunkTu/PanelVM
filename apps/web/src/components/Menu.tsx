@@ -26,6 +26,8 @@ export interface MenuAction {
   separator?: boolean;
   /** Tautan ke luar (dibuka di tab baru) sebagai ganti onSelect. */
   href?: string;
+  /** Dengan href: tautan unduhan di tab yang sama (tanpa membuka tab kosong). */
+  download?: boolean;
   onSelect?: () => void;
 }
 
@@ -199,8 +201,9 @@ export function DropdownMenu({
                     <a
                       role="menuitem"
                       href={it.href}
-                      target="_blank"
+                      target={it.download ? undefined : '_blank'}
                       rel="noreferrer"
+                      download={it.download || undefined}
                       onClick={() => close(false)}
                       className={cls}
                     >

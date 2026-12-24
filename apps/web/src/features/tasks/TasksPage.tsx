@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CalendarClock, Plus } from 'lucide-react';
+import { CalendarClock, Play, Plus, RotateCw, ScrollText, Square, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
@@ -8,6 +8,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  RowActions,
   Table,
   useToast,
 } from '../../components';
@@ -157,41 +158,60 @@ export function TasksPage() {
           },
           {
             header: 'Aksi',
+            align: 'right',
+            shrink: true,
             render: (t) => (
-              <div className="flex flex-wrap gap-1">
-                {t.kind === 'worker' && (
-                  <>
+              <RowActions
+                label={t.name}
+                primary={
+                  t.kind === 'worker' ? (
                     <Button
                       variant="ghost"
                       size="sm"
+                      icon={<RotateCw />}
                       loading={act.isPending}
                       onClick={() => act.mutate({ task: t, action: 'restart' })}
                     >
                       Restart
                     </Button>
+                  ) : (
                     <Button
-                      variant="ghost"
+                      variant="danger-ghost"
                       size="sm"
-                      onClick={() =>
-                        act.mutate({ task: t, action: t.state === 'active' ? 'stop' : 'start' })
-                      }
+                      icon={<Trash2 />}
+                      onClick={() => setDelTask(t)}
                     >
-                      {t.state === 'active' ? 'Stop' : 'Start'}
+                      Hapus
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setLogTask(t)}>
-                      Log
-                    </Button>
-                  </>
-                )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="!text-error-fg"
-                  onClick={() => setDelTask(t)}
-                >
-                  Hapus
-                </Button>
-              </div>
+                  )
+                }
+                items={[
+                  {
+                    key: 'toggle',
+                    label: t.state === 'active' ? 'Stop' : 'Start',
+                    icon: t.state === 'active' ? <Square /> : <Play />,
+                    hidden: t.kind !== 'worker',
+                    onSelect: () =>
+                      act.mutate({ task: t, action: t.state === 'active' ? 'stop' : 'start' }),
+                  },
+                  {
+                    key: 'log',
+                    label: 'Lihat log',
+                    icon: <ScrollText />,
+                    hidden: t.kind !== 'worker',
+                    onSelect: () => setLogTask(t),
+                  },
+                  {
+                    key: 'delete',
+                    label: 'Hapus',
+                    icon: <Trash2 />,
+                    danger: true,
+                    separator: true,
+                    hidden: t.kind !== 'worker',
+                    onSelect: () => setDelTask(t),
+                  },
+                ]}
+              />
             ),
           },
         ]}

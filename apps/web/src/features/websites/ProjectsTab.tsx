@@ -1,10 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { CloudDownload, CloudUpload, ExternalLink, FileCode2, Hexagon, Plus } from 'lucide-react';
+import {
+  ChevronDown,
+  CloudDownload,
+  CloudUpload,
+  ExternalLink,
+  FileCode2,
+  Hexagon,
+  Plus,
+} from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Badge,
   Button,
+  DropdownMenu,
   EmptyState,
   Input,
   JobLog,
@@ -19,7 +28,7 @@ import { AwsCopyDialog } from '../awscopy/AwsCopyDialog';
 import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
 import { AwsPullDialog } from '../awscopy/AwsPullDialog';
 import { useCopyStates } from '../awscopy/awsCopyApi';
-import { ContextMenu, type MenuItem } from '../files/ContextMenu';
+import type { MenuItem } from '../files/ContextMenu';
 import { LogModal } from '../tasks/TasksPage';
 import {
   stateLabel,
@@ -44,7 +53,6 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
   const [delTask, setDelTask] = useState<Task | null>(null);
   const [delName, setDelName] = useState('');
   const [delFiles, setDelFiles] = useState(false);
-  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const qc = useQueryClient();
   const isAdmin = useMe().user.role === 'admin';
   const copyStates = useCopyStates(vmId, isAdmin && runtime === 'node');
@@ -217,17 +225,15 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
               >
                 {t.state === 'active' ? 'Stop' : 'Start'}
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-haspopup="menu"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  setMenu({ x: Math.max(8, r.right - 240), y: r.bottom + 4, items: menuFor(t) });
-                }}
-              >
-                Kelola ▾
-              </Button>
+              <DropdownMenu
+                label={`Kelola ${t.name}`}
+                items={menuFor(t)}
+                trigger={(tp) => (
+                  <Button size="sm" variant="ghost" {...tp}>
+                    Kelola <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                )}
+              />
             </div>
           </div>
         ))}
@@ -240,10 +246,6 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
           />
         )}
       </div>
-
-      {menu && (
-        <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
-      )}
 
       {isAdmin && awsTask && (
         <AwsCopyDialog

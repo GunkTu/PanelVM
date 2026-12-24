@@ -107,7 +107,7 @@ export function PhpMyAdminCard({ vmId }: { vmId: string }) {
             >
               Perbarui
             </Button>
-            <Button variant="ghost" className="!text-error-fg" onClick={() => setRemoving(true)}>
+            <Button variant="danger-ghost" onClick={() => setRemoving(true)}>
               Hapus
             </Button>
           </div>

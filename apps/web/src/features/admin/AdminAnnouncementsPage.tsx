@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Megaphone, Plus } from 'lucide-react';
+import { Megaphone, Pencil, Plus, Power, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
@@ -8,6 +8,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  RowActions,
   Table,
   useToast,
 } from '../../components';
@@ -169,28 +170,34 @@ export function AdminAnnouncementsPage() {
           },
           {
             header: 'Aksi',
+            align: 'right',
+            shrink: true,
             render: (a) => (
-              <div className="flex flex-wrap gap-1">
-                <Button variant="ghost" size="sm" onClick={() => open(a)}>
-                  Ubah
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  loading={toggle.isPending}
-                  onClick={() => toggle.mutate(a)}
-                >
-                  {a.active ? 'Nonaktifkan' : 'Aktifkan'}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="!text-error-fg"
-                  onClick={() => setDel(a)}
-                >
-                  Hapus
-                </Button>
-              </div>
+              <RowActions
+                label={a.title}
+                primary={
+                  <Button variant="ghost" size="sm" icon={<Pencil />} onClick={() => open(a)}>
+                    Ubah
+                  </Button>
+                }
+                items={[
+                  {
+                    key: 'toggle',
+                    label: a.active ? 'Nonaktifkan' : 'Aktifkan',
+                    icon: <Power />,
+                    disabled: toggle.isPending,
+                    onSelect: () => toggle.mutate(a),
+                  },
+                  {
+                    key: 'delete',
+                    label: 'Hapus',
+                    icon: <Trash2 />,
+                    danger: true,
+                    separator: true,
+                    onSelect: () => setDel(a),
+                  },
+                ]}
+              />
             ),
           },
         ]}

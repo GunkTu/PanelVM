@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
-import { UserPlus, Users } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Gauge, KeyRound, ShieldOff, UserCheck, UserPlus, UserX, Users } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -8,7 +8,11 @@ import {
   Input,
   Modal,
   PageHeader,
+  RowActions,
+  SearchInput,
   Table,
+  TableToolbar,
+  Tabs,
   useToast,
 } from '../../components';
 import { api } from '../../lib/api';
@@ -31,6 +35,18 @@ export function AdminUsersPage() {
   const [newPassword, setNewPassword] = useState('');
   const [limitFor, setLimitFor] = useState<ClientUser | null>(null);
   const [limitValue, setLimitValue] = useState('');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return data?.items.filter(
+      (u) =>
+        (statusFilter === 'all' || u.status === statusFilter) &&
+        (q === '' ||
+          u.email.toLowerCase().includes(q) ||
+          u.vms.some((v) => v.name.toLowerCase().includes(q))),
+    );
+  }, [data, query, statusFilter]);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['users'] });
 
@@ -123,8 +139,29 @@ export function AdminUsersPage() {
         }
       />
       <div>
+        <TableToolbar
+          summary={data && shown ? `${shown.length} dari ${data.items.length} pengguna` : undefined}
+        >
+          <SearchInput
+            label="Cari pengguna"
+            placeholder="Cari email atau nama VM..."
+            value={query}
+            onChange={setQuery}
+          />
+          <Tabs
+            label="Filter status akun"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            items={[
+              { key: 'all', label: 'Semua' },
+              { key: 'active', label: 'Aktif' },
+              { key: 'suspended', label: 'Ditangguhkan' },
+            ]}
+          />
+        </TableToolbar>
         <Table
-          rows={data?.items}
+          rows={shown}
+          filtered={query.trim() !== '' || statusFilter !== 'all'}
           loading={isLoading}
           error={error?.message}
           rowKey={(u) => u.id}
@@ -182,33 +219,58 @@ export function AdminUsersPage() {
             { header: 'Login terakhir', render: (u) => formatTime(u.lastLoginAt) },
             {
               header: 'Aksi',
+              align: 'right',
+              shrink: true,
               render: (u) => (
-                <div className="flex flex-wrap gap-1">
-                  {u.status === 'active' ? (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setPending({ kind: 'suspend', user: u })}
-                    >
-                      Tangguhkan
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      onClick={() => setStatus.mutate({ user: u, status: 'active' })}
-                    >
-                      Aktifkan
-                    </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    onClick={() => setPending({ kind: 'reset-2fa', user: u })}
-                  >
-                    Reset 2FA
-                  </Button>
-                  <Button variant="ghost" onClick={() => setResetFor(u)}>
-                    Reset password
-                  </Button>
-                </div>
+                <RowActions
+                  label={u.email}
+                  primary={
+                    u.status === 'active' ? (
+                      <Button
+                        variant="danger-ghost"
+                        size="sm"
+                        icon={<UserX />}
+                        onClick={() => setPending({ kind: 'suspend', user: u })}
+                      >
+                        Tangguhkan
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<UserCheck />}
+                        loading={setStatus.isPending && setStatus.variables?.user.id === u.id}
+                        onClick={() => setStatus.mutate({ user: u, status: 'active' })}
+                      >
+                        Aktifkan
+                      </Button>
+                    )
+                  }
+                  items={[
+                    {
+                      key: 'pw',
+                      label: 'Reset password',
+                      icon: <KeyRound />,
+                      onSelect: () => setResetFor(u),
+                    },
+                    {
+                      key: '2fa',
+                      label: 'Reset 2FA',
+                      icon: <ShieldOff />,
+                      onSelect: () => setPending({ kind: 'reset-2fa', user: u }),
+                    },
+                    {
+                      key: 'limit',
+                      label: 'Ubah batas situs',
+                      icon: <Gauge />,
+                      separator: true,
+                      onSelect: () => {
+                        setLimitFor(u);
+                        setLimitValue(String(u.maxSites));
+                      },
+                    },
+                  ]}
+                />
               ),
             },
           ]}

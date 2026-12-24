@@ -1,7 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Radio } from 'lucide-react';
+import { CalendarClock, ExternalLink, Radio, Trash2, Unplug } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, ConfirmDialog, Modal, PageHeader, Table, useToast } from '../../components';
+import {
+  Badge,
+  Button,
+  ButtonAnchor,
+  ConfirmDialog,
+  Modal,
+  PageHeader,
+  RowActions,
+  Table,
+  useToast,
+} from '../../components';
 import { api } from '../../lib/api';
 import { formatRemaining, formatTime } from '../../lib/format';
 import type { AdminPreview } from '../../lib/types';
@@ -129,44 +139,49 @@ export function AdminPreviewsPage() {
             { header: 'Berakhir', render: (p) => formatRemaining(p.expiresAt) },
             {
               header: 'Aksi',
+              align: 'right',
+              shrink: true,
               render: (p) => (
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={p.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-ink hover:bg-slate-50"
-                  >
-                    <ExternalLink aria-hidden="true" className="h-4 w-4" />
-                    Buka
-                  </a>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    loading={check.isPending && check.variables?.id === p.id}
-                    onClick={() => check.mutate(p)}
-                  >
-                    Cek port
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setDuration(p.permanent ? 'permanent' : '30d');
-                      setExpiryTarget(p);
-                    }}
-                  >
-                    Masa berlaku
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="!text-error-fg"
-                    onClick={() => setTarget(p)}
-                  >
-                    Cabut
-                  </Button>
-                </div>
+                <RowActions
+                  label={p.label || p.url}
+                  primary={
+                    <ButtonAnchor
+                      size="sm"
+                      icon={<ExternalLink />}
+                      href={p.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Buka
+                    </ButtonAnchor>
+                  }
+                  items={[
+                    {
+                      key: 'check',
+                      label: 'Cek port',
+                      icon: <Unplug />,
+                      disabled: check.isPending && check.variables?.id === p.id,
+                      onSelect: () => check.mutate(p),
+                    },
+                    {
+                      key: 'expiry',
+                      label: 'Masa berlaku',
+                      icon: <CalendarClock />,
+                      onSelect: () => {
+                        setDuration(p.permanent ? 'permanent' : '30d');
+                        setExpiryTarget(p);
+                      },
+                    },
+                    {
+                      key: 'revoke',
+                      label: 'Cabut',
+                      icon: <Trash2 />,
+                      danger: true,
+                      separator: true,
+                      onSelect: () => setTarget(p),
+                    },
+                  ]}
+                />
               ),
             },
           ]}

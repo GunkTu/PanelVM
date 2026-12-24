@@ -1045,8 +1045,7 @@ export function FilesPage() {
             </Button>
             <Button
               size="sm"
-              variant="ghost"
-              className="!text-error-fg"
+              variant="danger-ghost"
               icon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={() => setDialog({ kind: 'delete', names: [...selected] })}
             >

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 
 /**
@@ -21,7 +21,7 @@ const variants: Record<Variant, string> = {
     'border border-slate-300 bg-surface font-medium text-ink shadow-xs hover:border-slate-400 hover:bg-slate-50',
   subtle: 'font-medium text-slate-600 hover:bg-slate-100 hover:text-ink',
   'danger-ghost':
-    'border border-red-200 bg-surface font-medium text-error-fg shadow-xs hover:border-red-600/40 hover:bg-red-50',
+    'border border-slate-300 bg-surface font-medium text-error-fg shadow-xs hover:border-red-300 hover:bg-red-50',
 };
 
 const sizes: Record<Size, string> = {
@@ -37,7 +37,7 @@ const base =
 export const buttonClasses = (variant: Variant = 'ghost', size: Size = 'md', extra = ''): string =>
   `${base} ${sizes[size]} ${variants[variant]} ${extra}`;
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends ComponentProps<'button'> {
   variant?: Variant;
   size?: Size;
   loading?: boolean;

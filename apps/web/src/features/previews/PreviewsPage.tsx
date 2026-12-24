@@ -1,10 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Clock, Copy, ExternalLink, Eye, Lock, Plus, Radio, Trash2 } from 'lucide-react';
+import {
+  CalendarPlus,
+  Clock,
+  Copy,
+  ExternalLink,
+  Eye,
+  Lock,
+  Plus,
+  Radio,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
   Button,
+  ButtonAnchor,
   ConfirmDialog,
+  DropdownMenu,
   EmptyState,
   Input,
   Modal,
@@ -308,67 +320,60 @@ export function PreviewsPage() {
               Akses terakhir {p.lastAccessAt ? formatTime(p.lastAccessAt) : 'belum ada'}
             </p>
 
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                icon={<Copy className="h-4 w-4" />}
-                variant="secondary"
-                onClick={() => void copy(p)}
-              >
+            <div className="mt-3 flex items-center gap-2">
+              <Button size="sm" icon={<Copy />} variant="secondary" onClick={() => void copy(p)}>
                 Salin link
               </Button>
-              <a
+              <ButtonAnchor
+                size="sm"
+                icon={<ExternalLink />}
                 href={p.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-ink hover:bg-slate-50"
               >
-                <ExternalLink aria-hidden="true" className="h-4 w-4" />
                 Buka
-              </a>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Radio className="h-4 w-4" />}
-                loading={check.isPending && check.variables?.id === p.id}
-                onClick={() => check.mutate(p)}
-              >
-                Cek port
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Lock className="h-4 w-4" />}
-                onClick={() => {
-                  setAccessForm({
-                    access: 'password',
-                    password: '',
-                  });
-                  setDialog({ kind: 'access', preview: p });
-                }}
-              >
-                Akses
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={p.permanent}
-                onClick={() => {
-                  setExtendHours(24);
-                  setDialog({ kind: 'extend', preview: p });
-                }}
-              >
-                Perpanjang
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="!text-error-fg"
-                icon={<Trash2 className="h-4 w-4" />}
-                onClick={() => setDialog({ kind: 'revoke', preview: p })}
-              >
-                Cabut
-              </Button>
+              </ButtonAnchor>
+              <div className="ml-auto">
+                <DropdownMenu
+                  label={`Aksi lainnya untuk preview ${p.label || p.url}`}
+                  items={[
+                    {
+                      key: 'check',
+                      label: 'Cek port',
+                      icon: <Radio />,
+                      disabled: check.isPending && check.variables?.id === p.id,
+                      onSelect: () => check.mutate(p),
+                    },
+                    {
+                      key: 'access',
+                      label: 'Akses',
+                      icon: <Lock />,
+                      onSelect: () => {
+                        setAccessForm({ access: 'password', password: '' });
+                        setDialog({ kind: 'access', preview: p });
+                      },
+                    },
+                    {
+                      key: 'extend',
+                      label: 'Perpanjang',
+                      icon: <CalendarPlus />,
+                      disabled: p.permanent,
+                      onSelect: () => {
+                        setExtendHours(24);
+                        setDialog({ kind: 'extend', preview: p });
+                      },
+                    },
+                    {
+                      key: 'revoke',
+                      label: 'Cabut',
+                      icon: <Trash2 />,
+                      danger: true,
+                      separator: true,
+                      onSelect: () => setDialog({ kind: 'revoke', preview: p }),
+                    },
+                  ]}
+                />
+              </div>
             </div>
           </div>
         ))}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, CircleHelp, Cloud, Plus, XCircle } from 'lucide-react';
+import { CheckCircle2, CircleHelp, Cloud, Plug, Plus, Trash2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
@@ -10,6 +10,7 @@ import {
   PageHeader,
   Table,
   useToast,
+  RowActions,
 } from '../../components';
 import { api } from '../../lib/api';
 import { formatBytes, formatTime } from '../../lib/format';
@@ -459,30 +460,42 @@ export function AdminProxmoxPage() {
             },
             {
               header: 'Aksi',
+              align: 'right',
+              shrink: true,
               render: (c) => (
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    loading={test.isPending && test.variables?.id === c.id}
-                    onClick={() => test.mutate(c)}
-                  >
-                    Tes
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => setCreatingFor(c)}>
-                    Buat VM
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={() => setCreatingCtFor(c)}>
-                    Buat CT
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="!text-error-fg"
-                    onClick={() => setRemoving(c)}
-                  >
-                    Hapus catatan
-                  </Button>
-                </div>
+                <RowActions
+                  label={c.name}
+                  primary={
+                    <>
+                      <Button size="sm" variant="secondary" onClick={() => setCreatingFor(c)}>
+                        Buat VM
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => setCreatingCtFor(c)}>
+                        Buat CT
+                      </Button>
+                    </>
+                  }
+                  items={[
+                    {
+                      key: 'test',
+                      label:
+                        test.isPending && test.variables?.id === c.id
+                          ? 'Menguji...'
+                          : 'Tes koneksi',
+                      icon: <Plug />,
+                      disabled: test.isPending && test.variables?.id === c.id,
+                      onSelect: () => test.mutate(c),
+                    },
+                    {
+                      key: 'remove',
+                      label: 'Hapus catatan',
+                      icon: <Trash2 />,
+                      danger: true,
+                      separator: true,
+                      onSelect: () => setRemoving(c),
+                    },
+                  ]}
+                />
               ),
             },
           ]}

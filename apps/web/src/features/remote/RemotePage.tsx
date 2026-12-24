@@ -270,11 +270,7 @@ export function RemotePage() {
                       >
                         Putuskan
                       </Button>
-                      <Button
-                        variant="ghost"
-                        className="!text-error-fg"
-                        onClick={() => setConfirm('logout')}
-                      >
+                      <Button variant="danger-ghost" onClick={() => setConfirm('logout')}>
                         Keluar dari akun
                       </Button>
                     </div>

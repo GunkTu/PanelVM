@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Package, Wallet } from 'lucide-react';
+import { History, Package, SlidersHorizontal, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
@@ -9,6 +9,7 @@ import {
   Modal,
   PageHeader,
   selectClass,
+  RowActions,
   Table,
   useToast,
 } from '../../components';
@@ -132,22 +133,33 @@ export function AdminBillingPage() {
           },
           {
             header: 'Aksi',
+            align: 'right',
+            shrink: true,
             render: (r) => (
-              <div className="flex flex-wrap gap-1">
-                <Button size="sm" onClick={() => setApplyFor(r)}>
-                  {r.configured ? 'Perpanjang' : 'Terapkan paket'}
-                </Button>
-                {r.configured && (
-                  <>
-                    <Button size="sm" variant="ghost" onClick={() => setSetupFor(r)}>
-                      Atur
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => setHistoryFor(r)}>
-                      Riwayat
-                    </Button>
-                  </>
-                )}
-              </div>
+              <RowActions
+                label={r.vmName}
+                primary={
+                  <Button size="sm" variant="secondary" onClick={() => setApplyFor(r)}>
+                    {r.configured ? 'Perpanjang' : 'Terapkan paket'}
+                  </Button>
+                }
+                items={[
+                  {
+                    key: 'setup',
+                    label: 'Atur sewa',
+                    icon: <SlidersHorizontal />,
+                    hidden: !r.configured,
+                    onSelect: () => setSetupFor(r),
+                  },
+                  {
+                    key: 'history',
+                    label: 'Riwayat pembayaran',
+                    icon: <History />,
+                    hidden: !r.configured,
+                    onSelect: () => setHistoryFor(r),
+                  },
+                ]}
+              />
             ),
           },
         ]}
@@ -568,12 +580,7 @@ function HistoryDialog({
             header: '',
             render: (p) =>
               p.id === payments[0]?.id ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="!text-error-fg"
-                  onClick={() => setVoiding(p)}
-                >
+                <Button size="sm" variant="danger-ghost" onClick={() => setVoiding(p)}>
                   Batalkan
                 </Button>
               ) : null,
@@ -727,12 +734,7 @@ function ProfilesDialog({ profiles, onClose }: { profiles: Profile[]; onClose: (
                   <Button size="sm" variant="ghost" onClick={() => start(p)}>
                     Ubah
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="!text-error-fg"
-                    onClick={() => setDeleting(p)}
-                  >
+                  <Button size="sm" variant="danger-ghost" onClick={() => setDeleting(p)}>
                     Hapus
                   </Button>
                 </div>

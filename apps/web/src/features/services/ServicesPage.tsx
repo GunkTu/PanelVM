@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { RefreshCw, Settings2 } from 'lucide-react';
+import {
+  Play,
+  Power,
+  PowerOff,
+  RefreshCw,
+  RotateCw,
+  ScrollText,
+  Settings2,
+  Square,
+} from 'lucide-react';
 import {
   Badge,
   Button,
@@ -8,6 +17,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  RowActions,
   Table,
   useToast,
   type BadgeTone,
@@ -157,49 +167,76 @@ export function ServicesPage() {
             { header: 'Saat boot', render: (s) => s.enabled || '-' },
             {
               header: 'Aksi',
+              align: 'right',
+              shrink: true,
               render: (s) => (
-                <div className="flex flex-wrap gap-1">
-                  {s.protected ? (
-                    <Button variant="ghost" size="sm" onClick={() => ask(s.name, 'reload')}>
-                      Reload
-                    </Button>
-                  ) : (
+                <RowActions
+                  label={s.name}
+                  primary={
                     <>
-                      {s.active !== 'active' && (
-                        <Button variant="ghost" size="sm" onClick={() => ask(s.name, 'start')}>
-                          Start
-                        </Button>
-                      )}
-                      {s.active === 'active' && (
-                        <Button variant="ghost" size="sm" onClick={() => ask(s.name, 'restart')}>
-                          Restart
-                        </Button>
-                      )}
-                      {s.active === 'active' && (
+                      {s.protected ? (
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="!text-error-fg"
-                          onClick={() => ask(s.name, 'stop')}
+                          icon={<RotateCw />}
+                          onClick={() => ask(s.name, 'reload')}
                         >
-                          Stop
+                          Reload
+                        </Button>
+                      ) : s.active === 'active' ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<RotateCw />}
+                          onClick={() => ask(s.name, 'restart')}
+                        >
+                          Restart
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Play />}
+                          onClick={() => ask(s.name, 'start')}
+                        >
+                          Start
                         </Button>
                       )}
-                      {s.enabled === 'enabled' ? (
-                        <Button variant="ghost" size="sm" onClick={() => ask(s.name, 'disable')}>
-                          Nonaktifkan boot
-                        </Button>
-                      ) : s.enabled === 'disabled' ? (
-                        <Button variant="ghost" size="sm" onClick={() => ask(s.name, 'enable')}>
-                          Aktifkan boot
-                        </Button>
-                      ) : null}
+                      <Button
+                        variant="subtle"
+                        size="sm"
+                        icon={<ScrollText />}
+                        onClick={() => setLogFor(s.name)}
+                      >
+                        Log
+                      </Button>
                     </>
-                  )}
-                  <Button variant="ghost" size="sm" onClick={() => setLogFor(s.name)}>
-                    Log
-                  </Button>
-                </div>
+                  }
+                  items={[
+                    {
+                      key: 'stop',
+                      label: 'Stop',
+                      icon: <Square />,
+                      danger: true,
+                      hidden: s.protected || s.active !== 'active',
+                      onSelect: () => ask(s.name, 'stop'),
+                    },
+                    {
+                      key: 'disable',
+                      label: 'Nonaktifkan saat boot',
+                      icon: <PowerOff />,
+                      hidden: s.protected || s.enabled !== 'enabled',
+                      onSelect: () => ask(s.name, 'disable'),
+                    },
+                    {
+                      key: 'enable',
+                      label: 'Aktifkan saat boot',
+                      icon: <Power />,
+                      hidden: s.protected || s.enabled !== 'disabled',
+                      onSelect: () => ask(s.name, 'enable'),
+                    },
+                  ]}
+                />
               ),
             },
           ]}
