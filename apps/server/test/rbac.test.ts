@@ -294,6 +294,13 @@ describe('otorisasi modul Fase 2 (matriks IDOR, tanpa VM nyata)', () => {
     ['POST', `sites/${fakeSite}/laravel/setup`],
     ['POST', `sites/${fakeSite}/deploy?filename=a.zip`],
     ['POST', `sites/${fakeSite}/deploy-git`],
+    ['GET', 'autodeploy'],
+    ['POST', 'autodeploy/upload?name=abc&filename=a.zip'],
+    ['POST', 'autodeploy/git'],
+    ['GET', 'autodeploy/0123456789ab'],
+    ['POST', 'autodeploy/0123456789ab/plan'],
+    ['POST', 'autodeploy/0123456789ab/start'],
+    ['POST', 'autodeploy/0123456789ab/discard'],
   ];
 
   const hit = (c: Client, method: string, vm: string, path: string) =>

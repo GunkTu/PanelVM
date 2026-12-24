@@ -36,6 +36,7 @@ import { tailscaleRoutes } from './modules/tailscale/routes.js';
 import { announcementRoutes } from './modules/announcements/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { sweepBilling } from './modules/billing/service.js';
+import { autoDeployRoutes } from './modules/autodeploy/routes.js';
 import { taskRoutes } from './modules/tasks/routes.js';
 import { siteDbRoutes } from './modules/sites/dbsetup.js';
 import { siteRoutes } from './modules/sites/routes.js';
@@ -205,6 +206,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   siteRoutes(app, ctx);
   siteDbRoutes(app, ctx);
   taskRoutes(app, ctx);
+  autoDeployRoutes(app, ctx);
   announcementRoutes(app, ctx);
   billingRoutes(app, ctx);
   tailscaleRoutes(app, ctx);
