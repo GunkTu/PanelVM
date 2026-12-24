@@ -197,6 +197,77 @@ describe('Deploy Otomatis', () => {
     });
   });
 
+  const toDeploy = async (calls: Calls[]) => {
+    fireEvent.change(await screen.findByLabelText('Domain'), {
+      target: { value: 'toko.contoh.com' },
+    });
+    await waitFor(
+      () =>
+        expect(
+          calls.some(
+            (c) =>
+              c.path.endsWith('/plan') &&
+              (c.body as { domain: string | null }).domain === 'toko.contoh.com',
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    const deploy = screen.getByRole('button', { name: 'Deploy sekarang' }) as HTMLButtonElement;
+    await waitFor(() => expect(deploy.disabled).toBe(false), { timeout: 4000 });
+    fireEvent.click(deploy);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/start'))).toBe(true));
+    return calls.find((c) => c.path.endsWith('/start'))!.body as Record<string, unknown>;
+  };
+
+  it('situs utama: tercentang bawaan dan ikut terkirim; bisa dimatikan sebelum Deploy', async () => {
+    const offered = { offered: true, chosen: true, note: null };
+    const calls = setup({ plan: plan({ defaultSite: offered }) });
+    await toReview();
+    const box = (await screen.findByRole(
+      'checkbox',
+      { name: /Jadikan situs utama/ },
+      { timeout: 4000 },
+    )) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect((await toDeploy(calls))['makeDefault']).toBe(true);
+
+    cleanup();
+    vi.restoreAllMocks();
+    const calls2 = setup({ plan: plan({ defaultSite: offered }) });
+    await toReview();
+    const box2 = (await screen.findByRole(
+      'checkbox',
+      { name: /Jadikan situs utama/ },
+      { timeout: 4000 },
+    )) as HTMLInputElement;
+    fireEvent.click(box2);
+    await waitFor(() => expect(box2.checked).toBe(false));
+    await waitFor(
+      () =>
+        expect(
+          calls2.some(
+            (c) =>
+              c.path.endsWith('/plan') &&
+              (c.body as { makeDefault?: boolean }).makeDefault === false,
+          ),
+        ).toBe(true),
+      { timeout: 4000 },
+    );
+    expect((await toDeploy(calls2))['makeDefault']).toBe(false);
+  });
+
+  it('sudah ada situs utama lain: hanya catatan, tanpa pilihan, dan Deploy tidak mengirim makeDefault', async () => {
+    const note =
+      'Situs utama VM ini sudah ada (lama.contoh.com) dan tidak diganti oleh deploy ini.';
+    const calls = setup({
+      plan: plan({ defaultSite: { offered: false, chosen: false, note } }),
+    });
+    await toReview();
+    expect(await screen.findByText(note, {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: /Jadikan situs utama/ })).toBeNull();
+    expect('makeDefault' in (await toDeploy(calls))).toBe(false);
+  });
+
   it('hal yang menghalangi ditampilkan dan tombol Deploy tetap mati', async () => {
     setup({
       plan: plan({ blockers: ['PHP yang dibutuhkan tidak tersedia di repositori VM ini.'] }),

@@ -40,6 +40,7 @@ interface Flags {
   optimize?: boolean;
   createDb?: boolean;
   buildFrontend?: boolean;
+  makeDefault?: boolean;
 }
 
 /**
@@ -106,6 +107,9 @@ export function AutoDeployReview({
           optimize: chosen?.optimize,
           createDb: chosen?.createDb,
           buildFrontend: chosen?.buildFrontend,
+          ...(plan?.defaultSite?.offered
+            ? { makeDefault: flags.makeDefault ?? plan.defaultSite.chosen }
+            : {}),
           env: envRows
             .filter((r) => r.key.trim() !== '')
             .map((r) => ({ key: r.key.trim(), value: r.value })),
@@ -254,6 +258,27 @@ export function AutoDeployReview({
                   <option value="apache">Apache</option>
                 </select>
               </label>
+            )}
+
+            {plan?.defaultSite?.offered && (
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={flags.makeDefault ?? plan.defaultSite.chosen}
+                  onChange={(e) => setFlags((f) => ({ ...f, makeDefault: e.target.checked }))}
+                />
+                <span>
+                  Jadikan situs utama
+                  <span className="block text-xs text-slate-500">
+                    Langsung terbuka juga lewat IP VM atau domain apa pun, tanpa halaman bawaan
+                    &quot;Welcome to nginx&quot;. Halaman bawaan hanya dinonaktifkan, tidak dihapus.
+                  </span>
+                </span>
+              </label>
+            )}
+            {plan?.defaultSite && !plan.defaultSite.offered && plan.defaultSite.note && (
+              <p className="text-xs text-slate-500">{plan.defaultSite.note}</p>
             )}
 
             {laravel && chosen && (

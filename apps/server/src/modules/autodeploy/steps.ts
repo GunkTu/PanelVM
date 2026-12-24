@@ -90,12 +90,22 @@ export interface SiteInfraInput {
   server: WebServer;
   /** Folder dokumen relatif; null = bawaan menurut jenis situs. */
   docRootRel: string | null;
+  /**
+   * Jadikan situs utama Nginx (`default_server`): melayani permintaan yang Host-nya tidak cocok dengan domain mana pun
+   * (mis. dibuka lewat IP VM), dan halaman bawaan "Welcome to nginx" dinonaktifkan. Hanya Nginx; diabaikan untuk Apache.
+   */
+  makeDefault?: boolean;
 }
+
+/** Halaman bawaan Nginx di Debian/Ubuntu: dinonaktifkan (symlink dilepas, berkasnya tetap) saat ada situs utama. */
+export const NGINX_STOCK_ENABLED = '/etc/nginx/sites-enabled/default';
+export const NGINX_STOCK_AVAILABLE = '/etc/nginx/sites-available/default';
 
 /** Folder situs, konfigurasi web server (dengan rollback bila ditolak), dan pemilik file. */
 export function siteInfraSteps(i: SiteInfraInput): Step[] {
   if (!DOMAIN_RE.test(i.domain)) throw new Error('Domain tidak valid');
   const ws = WEB_SERVERS[i.server];
+  const asDefault = i.makeDefault === true && i.server === 'nginx';
   const root = siteRoot(i.domain);
   const steps: Step[] = [
     {
@@ -133,26 +143,43 @@ export function siteInfraSteps(i: SiteInfraInput): Step[] {
     {
       title: `Tulis konfigurasi ${ws.title}`,
       argv: ['tee', '--', ws.available(i.domain)],
-      stdin: ws.conf(i.domain, i.kind, i.phpVersion, i.docRootRel, false),
+      stdin: ws.conf(i.domain, i.kind, i.phpVersion, i.docRootRel, asDefault),
       hideCommand: true,
     },
     {
       title: 'Aktifkan situs',
       argv: ['ln', '-sf', '--', ws.available(i.domain), ws.enabled(i.domain)],
     },
-    {
-      title: `Uji konfigurasi ${ws.title}`,
-      // Konfigurasi ditolak = batalkan (hapus) supaya web server lama tidak ikut rusak.
-      argv: [
-        'sh',
-        '-c',
-        'en="$1"; av="$2"; shift 2; "$@" || { rm -f -- "$en" "$av"; exit 1; }',
-        'sh',
-        ws.enabled(i.domain),
-        ws.available(i.domain),
-        ...ws.test,
-      ],
-    },
+    asDefault
+      ? {
+          title: `Jadikan situs utama dan uji konfigurasi ${ws.title}`,
+          // Halaman bawaan dilepas dulu (dua default_server di port yang sama ditolak Nginx), lalu uji. Bila ditolak:
+          // konfigurasi baru dibuang dan halaman bawaan dipulihkan, jadi Nginx kembali persis seperti semula.
+          argv: [
+            'sh',
+            '-c',
+            'en="$1"; av="$2"; stk="$3"; stkav="$4"; shift 4; was=0; if [ -L "$stk" ]; then rm -f -- "$stk"; was=1; fi; if "$@"; then exit 0; fi; rm -f -- "$en" "$av"; if [ "$was" = 1 ]; then ln -sf -- "$stkav" "$stk"; fi; echo "Nginx menolak konfigurasi situs utama (kemungkinan sudah ada server default lain di VM). Hapus centang \\"Jadikan situs utama\\" lalu coba lagi." >&2; exit 1',
+            'sh',
+            ws.enabled(i.domain),
+            ws.available(i.domain),
+            NGINX_STOCK_ENABLED,
+            NGINX_STOCK_AVAILABLE,
+            ...ws.test,
+          ],
+        }
+      : {
+          title: `Uji konfigurasi ${ws.title}`,
+          // Konfigurasi ditolak = batalkan (hapus) supaya web server lama tidak ikut rusak.
+          argv: [
+            'sh',
+            '-c',
+            'en="$1"; av="$2"; shift 2; "$@" || { rm -f -- "$en" "$av"; exit 1; }',
+            'sh',
+            ws.enabled(i.domain),
+            ws.available(i.domain),
+            ...ws.test,
+          ],
+        },
     { title: `Muat ulang ${ws.title}`, argv: ws.reload },
     { title: 'Atur pemilik folder situs', argv: ['chown', '-R', 'www-data:www-data', '--', root] },
   );

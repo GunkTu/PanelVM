@@ -1,6 +1,12 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   appSteps,
+  NGINX_STOCK_AVAILABLE,
+  NGINX_STOCK_ENABLED,
   phpFinishSteps,
   siteCopySteps,
   siteInfraSteps,
@@ -74,6 +80,124 @@ describe('siteInfraSteps', () => {
           docRootRel: null,
         }),
       ).toThrow();
+  });
+});
+
+describe('siteInfraSteps: situs utama (default_server)', () => {
+  const base = {
+    domain: 'blog.contoh.com',
+    kind: 'laravel' as const,
+    phpVersion: '8.2',
+    docRootRel: null,
+  };
+  const mainStep = (steps: ReturnType<typeof siteInfraSteps>) =>
+    steps.find((s) => s.title.startsWith('Jadikan situs utama'));
+
+  it('Nginx + makeDefault: konfigurasi memakai default_server dan langkah uji melepas halaman bawaan', () => {
+    const steps = siteInfraSteps({ ...base, server: 'nginx', makeDefault: true });
+    expect(steps.find((s) => s.argv[0] === 'tee')!.stdin).toContain('listen 80 default_server;');
+    const m = mainStep(steps)!;
+    expect(m.argv.slice(4, 8)).toEqual([
+      '/etc/nginx/sites-enabled/blog.contoh.com.conf',
+      '/etc/nginx/sites-available/blog.contoh.com.conf',
+      NGINX_STOCK_ENABLED,
+      NGINX_STOCK_AVAILABLE,
+    ]);
+    expect(m.argv.slice(-2)).toEqual(['nginx', '-t']);
+    // menggantikan langkah uji biasa, bukan menambah; urutan tetap: tulis -> aktifkan -> uji -> muat ulang
+    expect(steps.some((s) => s.title.startsWith('Uji konfigurasi'))).toBe(false);
+    const at = [/Tulis konfigurasi/, /Aktifkan situs/, /Jadikan situs utama/, /Muat ulang/].map(
+      (re) => idx(steps, re),
+    );
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('tanpa makeDefault, atau dengan Apache, tidak ada default_server dan halaman bawaan tidak disentuh', () => {
+    for (const input of [
+      { ...base, server: 'nginx' as const },
+      { ...base, server: 'nginx' as const, makeDefault: false },
+      { ...base, server: 'apache' as const, makeDefault: true },
+    ]) {
+      const steps = siteInfraSteps(input);
+      expect(mainStep(steps)).toBeUndefined();
+      expect(steps.find((s) => s.argv[0] === 'tee')!.stdin).not.toContain('default_server');
+      expect(JSON.stringify(steps)).not.toContain(NGINX_STOCK_ENABLED);
+    }
+  });
+
+  describe('skrip uji dijalankan sungguhan di shell', () => {
+    const script = (() => {
+      const m = mainStep(siteInfraSteps({ ...base, server: 'nginx', makeDefault: true }))!;
+      return m.argv[2]!;
+    })();
+    const symlinks = (() => {
+      const d = mkdtempSync(join(tmpdir(), 'sl-'));
+      try {
+        writeFileSync(join(d, 't'), 'x');
+        symlinkSync(join(d, 't'), join(d, 'l'));
+        return lstatSync(join(d, 'l')).isSymbolicLink();
+      } catch {
+        return false;
+      } finally {
+        rmSync(d, { recursive: true, force: true });
+      }
+    })();
+    // Windows tanpa hak symlink: halaman bawaan dibuat berkas biasa dan pengecekan -L diganti -e (logika lain sama).
+    const runnable = symlinks ? script : script.replace('[ -L "$stk" ]', '[ -e "$stk" ]');
+
+    const run = (testCmd: string[], stock: boolean) => {
+      const d = mkdtempSync(join(tmpdir(), 'main-'));
+      const f = (n: string) => join(d, n);
+      writeFileSync(f('av'), 'conf-baru');
+      writeFileSync(f('en'), 'conf-baru');
+      writeFileSync(f('stkav'), 'halaman-bawaan');
+      if (stock) {
+        if (symlinks) symlinkSync(f('stkav'), f('stk'));
+        else writeFileSync(f('stk'), 'halaman-bawaan');
+      }
+      const r = spawnSync(
+        'sh',
+        ['-c', runnable, 'sh', f('en'), f('av'), f('stk'), f('stkav'), ...testCmd],
+        {
+          encoding: 'utf8',
+        },
+      );
+      const out = {
+        status: r.status,
+        stderr: r.stderr,
+        en: existsSync(f('en')),
+        av: existsSync(f('av')),
+        stk: existsSync(f('stk')),
+        stkIsLink:
+          stock && symlinks && existsSync(f('stk')) ? lstatSync(f('stk')).isSymbolicLink() : null,
+        stkav: existsSync(f('stkav')),
+      };
+      rmSync(d, { recursive: true, force: true });
+      return out;
+    };
+
+    it('mengandung pengecekan symlink persis satu kali (dasar penyesuaian di atas)', () => {
+      expect(script.split('[ -L "$stk" ]')).toHaveLength(2);
+    });
+
+    it('uji lolos: halaman bawaan terlepas, konfigurasi baru dipertahankan', () => {
+      const r = run(['true'], true);
+      expect(r).toMatchObject({ status: 0, en: true, av: true, stk: false, stkav: true });
+    });
+
+    it('uji ditolak: konfigurasi baru dibuang, halaman bawaan dipulihkan, galat menjelaskan langkah berikutnya', () => {
+      const r = run(['false'], true);
+      expect(r).toMatchObject({ status: 1, en: false, av: false, stk: true, stkav: true });
+      if (symlinks) expect(r.stkIsLink).toBe(true);
+      expect(r.stderr).toContain('Hapus centang');
+      expect(r.stderr).toContain('Jadikan situs utama');
+    });
+
+    it('tanpa halaman bawaan di VM: tidak membuat apa pun yang tidak ada, baik lolos maupun ditolak', () => {
+      expect(run(['true'], false)).toMatchObject({ status: 0, stk: false, en: true });
+      expect(run(['false'], false)).toMatchObject({ status: 1, stk: false, en: false, av: false });
+    });
   });
 });
 

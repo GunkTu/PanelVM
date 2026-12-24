@@ -383,6 +383,8 @@ function SessionPanel({
                       : s.result?.port
                         ? ` berjalan di 127.0.0.1:${s.result.port} (tanpa domain).`
                         : '.'}{' '}
+                    {s.result?.main &&
+                      'Karena jadi situs utama, situs ini juga terbuka lewat IP VM (http://IP-VM). '}
                     Kelola, edit .env, atau lihat lognya dari tab proyeknya.
                   </p>
                   {s.analysis && (

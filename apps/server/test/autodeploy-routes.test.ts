@@ -674,3 +674,154 @@ describe('situs statis dan hapus sesi', () => {
     for (const id of ids) await call(app, owner, 'POST', url(`/${id}/discard`), {});
   });
 });
+
+describe('situs utama (default_server)', () => {
+  const clearMain = () =>
+    ctx.db.prepare('UPDATE sites SET is_default = 0 WHERE vm_id = ?').run(vmId);
+  const mainFlag = (domain: string) =>
+    (
+      ctx.db
+        .prepare('SELECT is_default AS d FROM sites WHERE vm_id = ? AND domain = ?')
+        .get(vmId, domain) as { d: number } | undefined
+    )?.d;
+  const confOf = (domain: string) =>
+    execLog.find(
+      (e) =>
+        e.command.includes("'tee'") &&
+        e.command.includes(`/etc/nginx/sites-available/${domain}.conf`),
+    );
+  const touchedStock = () => cmds().some((x) => x.includes("'/etc/nginx/sites-enabled/default'"));
+  const deploy = async (name: string, domain: string, extra: Record<string, unknown> = {}) => {
+    const { id } = await analyze(name, laravelSnap());
+    reset();
+    const r = await call(app, owner, 'POST', url(`/${id}/start`), {
+      domain,
+      createDb: false,
+      ...extra,
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    return { id, job: await done(owner, vmId, r.json().job.id) };
+  };
+
+  it('situs pertama otomatis jadi situs utama: default_server, halaman bawaan dilepas, tercatat di DB dan audit', async () => {
+    clearMain();
+    reset();
+    const mark = auditMark();
+    const { id } = await analyze('utama', laravelSnap());
+    const p = (
+      await call(app, owner, 'POST', url(`/${id}/plan`), { domain: 'utama.contoh.com' })
+    ).json();
+    expect(p.plan.defaultSite).toEqual({ offered: true, chosen: true, note: null });
+    await call(app, owner, 'POST', url(`/${id}/discard`), {});
+
+    const { job } = await deploy('utama', 'utama.contoh.com');
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toContain('Jadikan situs utama');
+    expect(confOf('utama.contoh.com')!.stdin).toContain('listen 80 default_server;');
+    const stockAt = cmds().findIndex((x) => x.includes("'/etc/nginx/sites-enabled/default'"));
+    expect(stockAt).toBeGreaterThan(
+      cmds().findIndex((x) => x.includes('/etc/nginx/sites-available/utama.contoh.com.conf')),
+    );
+    expect(mainFlag('utama.contoh.com')).toBe(1);
+
+    const sites = (await call(app, owner, 'GET', `/api/vms/${vmId}/sites`)).json().items as {
+      domain: string;
+      isDefault: boolean;
+    }[];
+    expect(sites.find((s) => s.domain === 'utama.contoh.com')!.isDefault).toBe(true);
+    const start = auditFrom(mark).find((x) => x.action === 'autodeploy.start')!;
+    expect(JSON.parse(start.meta!)).toMatchObject({ mainSite: true });
+  });
+
+  it('sudah ada situs utama lain: tidak ditawarkan dan tidak diganti walau browser memaksa', async () => {
+    // keadaan dari tes sebelumnya: utama.contoh.com adalah situs utama
+    expect(mainFlag('utama.contoh.com')).toBe(1);
+    reset();
+    const { id } = await analyze('kedua', laravelSnap());
+    const p = (
+      await call(app, owner, 'POST', url(`/${id}/plan`), {
+        domain: 'kedua.contoh.com',
+        makeDefault: true,
+      })
+    ).json();
+    expect(p.plan.defaultSite).toMatchObject({ offered: false, chosen: false });
+    expect(p.plan.defaultSite.note).toMatch(/utama\.contoh\.com/);
+    await call(app, owner, 'POST', url(`/${id}/discard`), {});
+
+    const { job } = await deploy('kedua', 'kedua.contoh.com', { makeDefault: true });
+    expect(job.status, job.log).toBe('succeeded');
+    expect(confOf('kedua.contoh.com')!.stdin).not.toContain('default_server');
+    expect(touchedStock()).toBe(false);
+    expect(mainFlag('kedua.contoh.com')).toBe(0);
+    expect(mainFlag('utama.contoh.com')).toBe(1);
+  });
+
+  it('pengguna bisa mematikannya: situs biasa, halaman bawaan tidak disentuh', async () => {
+    clearMain();
+    reset();
+    const { job } = await deploy('biasa', 'biasa.contoh.com', { makeDefault: false });
+    expect(job.status, job.log).toBe('succeeded');
+    expect(confOf('biasa.contoh.com')!.stdin).not.toContain('default_server');
+    expect(touchedStock()).toBe(false);
+    expect(mainFlag('biasa.contoh.com')).toBe(0);
+  });
+
+  it('Apache dan proyek Node/Python tidak ditawari situs utama', async () => {
+    clearMain();
+    reset();
+    const lar = await analyze('apache-x', laravelSnap());
+    const ap = (
+      await call(app, owner, 'POST', url(`/${lar.id}/plan`), {
+        domain: 'apache-x.contoh.com',
+        webServer: 'apache',
+      })
+    ).json();
+    expect(ap.plan.chosen.webServer).toBe('apache');
+    expect(ap.plan.defaultSite).toMatchObject({ offered: false, chosen: false });
+    expect(ap.plan.defaultSite.note).toMatch(/Nginx/);
+    await call(app, owner, 'POST', url(`/${lar.id}/discard`), {});
+
+    const node = await analyze('node-utama', expressSnap());
+    const np = (
+      await call(app, owner, 'POST', url(`/${node.id}/plan`), { domain: 'node-utama.contoh.com' })
+    ).json();
+    expect(np.plan.defaultSite).toEqual({ offered: false, chosen: false, note: null });
+    await call(app, owner, 'POST', url(`/${node.id}/discard`), {});
+  });
+
+  it('Nginx menolak situs utama: deploy gagal sebelum ada yang terdaftar, sesi siap diulang tanpa centang', async () => {
+    clearMain();
+    reset();
+    const { id } = await analyze('ditolak', laravelSnap());
+    reset();
+    failCommand = /'\/etc\/nginx\/sites-enabled\/default'/;
+    const r = await call(app, owner, 'POST', url(`/${id}/start`), {
+      domain: 'ditolak.contoh.com',
+      createDb: false,
+    });
+    const job = await done(owner, vmId, r.json().job.id);
+    expect(job.status).toBe('failed');
+    expect(mainFlag('ditolak.contoh.com')).toBeUndefined();
+    const s = (await call(app, owner, 'GET', url(`/${id}`))).json().session;
+    expect(s.status).toBe('ready');
+    expect(s.created).toBe(false);
+
+    failCommand = null;
+    reset();
+    const again = await call(app, owner, 'POST', url(`/${id}/start`), {
+      domain: 'ditolak.contoh.com',
+      createDb: false,
+      makeDefault: false,
+    });
+    expect((await done(owner, vmId, again.json().job.id)).status).toBe('succeeded');
+    expect(mainFlag('ditolak.contoh.com')).toBe(0);
+  });
+
+  it('pengguna lain tidak bisa memicu deploy (dengan situs utama) di VM milik orang lain', async () => {
+    const r = await call(app, other, 'POST', url('/0123456789ab/start'), {
+      domain: 'x.contoh.com',
+      makeDefault: true,
+    });
+    expect([403, 404]).toContain(r.statusCode);
+  });
+});

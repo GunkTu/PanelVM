@@ -39,6 +39,8 @@ export interface SessionView {
     name: string;
     domain: string | null;
     port: number | null;
+    /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
+    main?: boolean;
   } | null;
   created: boolean;
 }
@@ -81,6 +83,8 @@ export interface PlanData {
   needWebServerChoice: boolean;
   domain: 'required' | 'optional' | 'none';
   steps: string[];
+  /** Pilihan "situs utama" Nginx: ditawarkan hanya bila belum ada situs utama lain. */
+  defaultSite?: { offered: boolean; chosen: boolean; note: string | null };
 }
 
 export interface PlanResponse {
@@ -97,6 +101,7 @@ export interface PlanChoices {
   optimize?: boolean;
   createDb?: boolean;
   buildFrontend?: boolean;
+  makeDefault?: boolean;
 }
 
 /** Aturan sama dengan server (yang tetap memeriksa ulang). */

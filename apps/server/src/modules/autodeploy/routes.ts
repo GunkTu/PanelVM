@@ -99,6 +99,8 @@ interface Session {
     name: string;
     domain: string | null;
     port: number | null;
+    /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
+    main: boolean;
   } | null;
   touched: number;
 }
@@ -144,6 +146,8 @@ const choicesShape = {
   optimize: z.boolean().optional(),
   createDb: z.boolean().optional(),
   buildFrontend: z.boolean().optional(),
+  /** Jadikan situs utama Nginx. Bila tidak dikirim: ya, selama ditawarkan (lihat defaultSiteView). */
+  makeDefault: z.boolean().optional(),
 };
 const planBody = z.object(choicesShape);
 const startBody = z.object({
@@ -596,11 +600,59 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       }[]
     ).map((r) => r.port);
 
+  /** Apakah situs ini bisa/akan dijadikan situs utama Nginx, dan penjelasannya untuk pengguna. */
+  interface DefaultSiteView {
+    offered: boolean;
+    chosen: boolean;
+    note: string | null;
+  }
+
   interface PlanView {
     plan: DeployPlan;
     state: VmState;
     blockers: string[];
     port: number | null;
+    defaultSite: DefaultSiteView;
+  }
+
+  /** Sisipkan langkah "jadikan situs utama" tepat setelah langkah menyiapkan situs, bila dipilih. */
+  const withMainSiteStep = (steps: string[], chosen: boolean): string[] => {
+    if (!chosen) return steps;
+    const at = steps.findIndex((x) => x.startsWith('Menyiapkan situs'));
+    if (at < 0) return steps;
+    return [
+      ...steps.slice(0, at + 1),
+      'Menjadikan situs ini situs utama Nginx (halaman bawaan "Welcome to nginx" dinonaktifkan, tidak dihapus).',
+      ...steps.slice(at + 1),
+    ];
+  };
+
+  /**
+   * Situs utama (default_server) hanya untuk situs Nginx dan hanya satu per VM. Deploy ini TIDAK menggantikan situs
+   * utama yang sudah ada; menggantinya tetap lewat Situs Web > Kelola > Jadikan situs utama.
+   */
+  function defaultSiteView(
+    vm: VmRow,
+    makesSite: boolean,
+    server: 'nginx' | 'apache' | null,
+    wanted: boolean | undefined,
+  ): DefaultSiteView {
+    const none: DefaultSiteView = { offered: false, chosen: false, note: null };
+    if (!makesSite || !server) return none;
+    if (server !== 'nginx')
+      return {
+        ...none,
+        note: 'Situs utama baru tersedia untuk Nginx. Di Apache, situs ini dilayani lewat domainnya saja.',
+      };
+    const current = db
+      .prepare('SELECT domain FROM sites WHERE vm_id = ? AND is_default = 1')
+      .get(vm.id) as { domain: string } | undefined;
+    if (current)
+      return {
+        ...none,
+        note: `Situs utama VM ini sudah ada (${current.domain}) dan tidak diganti oleh deploy ini. Untuk menggantinya, pakai Situs Web, menu Kelola, Jadikan situs utama.`,
+      };
+    return { offered: true, chosen: wanted ?? true, note: null };
   }
 
   /** Hitung rencana dari kondisi VM terbaru dan pilihan pengguna, lalu tambahkan hal yang menghalangi deploy. */
@@ -609,6 +661,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     vm: VmRow,
     s: Session,
     c: Choices,
+    wantDefault?: boolean,
   ): Promise<PlanView> {
     const a = s.analysis;
     if (!a) throw new AppError(409, 'not_ready', 'Analisis source belum selesai.');
@@ -656,7 +709,8 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (port === null)
         blockers.push(`Semua port ${PORT_MIN}-${PORT_MAX} sudah terpakai oleh proyek lain.`);
     }
-    return { plan, state, blockers, port };
+    const defaultSite = defaultSiteView(vm, makesSite, plan.chosen.webServer, wantDefault);
+    return { plan, state, blockers, port, defaultSite };
   }
 
   app.post(
@@ -667,9 +721,15 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       const s = getSession(req, vm, userId);
       if (s.status !== 'ready')
         throw new AppError(409, 'not_ready', 'Sesi ini belum siap ditinjau atau sudah selesai.');
-      const v = await computePlan(req, vm, s, toChoices(planBody.parse(req.body ?? {})));
+      const pb = planBody.parse(req.body ?? {});
+      const v = await computePlan(req, vm, s, toChoices(pb), pb.makeDefault);
       return {
-        plan: { ...v.plan, blockers: v.blockers },
+        plan: {
+          ...v.plan,
+          blockers: v.blockers,
+          defaultSite: v.defaultSite,
+          steps: withMainSiteStep(v.plan.steps, v.defaultSite.chosen),
+        },
         os: v.state.os.pretty,
         suggestedDomain: `${s.name}.local`,
       };
@@ -685,11 +745,23 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     phpVersion: string | null,
     server: 'nginx' | 'apache',
     docRootRel: string | null,
+    isDefault = false,
   ): string => {
     const id = randomUUID();
     db.prepare(
-      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(id, vm.id, domain, kind, phpVersion, siteRoot(domain), server, docRootRel, Date.now());
+      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      id,
+      vm.id,
+      domain,
+      kind,
+      phpVersion,
+      siteRoot(domain),
+      server,
+      docRootRel,
+      isDefault ? 1 : 0,
+      Date.now(),
+    );
     return id;
   };
 
@@ -846,7 +918,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       const a = s.analysis;
       const choices = toChoices(b);
-      const view = await computePlan(req, vm, s, choices);
+      const view = await computePlan(req, vm, s, choices, b.makeDefault);
       if (view.blockers.length)
         throw new AppError(
           409,
@@ -855,6 +927,8 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       const plan = view.plan;
       const domain = choices.domain ?? null;
+      // Diputuskan ulang di server (bukan dipercaya dari browser): hanya jadi situs utama bila memang ditawarkan.
+      const makeDefault = view.defaultSite.chosen;
       const appFamily = a.family === 'node-server' || a.family === 'python';
       const envContent = appFamily ? startBodyEnv(b.env) : '';
       await preflight(vm, a, plan, domain, s.name);
@@ -904,11 +978,25 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       : p.docRoot;
                   log('\n== Menyiapkan situs ==\n');
                   await run(
-                    siteInfraSteps({ domain, kind, phpVersion: v, server, docRootRel: rel }),
+                    siteInfraSteps({
+                      domain,
+                      kind,
+                      phpVersion: v,
+                      server,
+                      docRootRel: rel,
+                      makeDefault,
+                    }),
                   );
-                  const siteId = insertSite(vm, domain, kind, v, server, rel);
+                  const siteId = insertSite(vm, domain, kind, v, server, rel, makeDefault);
                   s.created = true;
-                  s.result = { kind: 'site', id: siteId, name: s.name, domain, port: null };
+                  s.result = {
+                    kind: 'site',
+                    id: siteId,
+                    name: s.name,
+                    domain,
+                    port: null,
+                    main: makeDefault,
+                  };
                   log('\n== Menyalin source ==\n');
                   await run(siteCopySteps({ domain, sourceDir, laravel: kind === 'laravel' }));
                   if (kind === 'laravel') {
@@ -957,11 +1045,19 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       phpVersion: null,
                       server,
                       docRootRel: rel,
+                      makeDefault,
                     }),
                   );
-                  const siteId = insertSite(vm, domain, 'static', null, server, rel);
+                  const siteId = insertSite(vm, domain, 'static', null, server, rel, makeDefault);
                   s.created = true;
-                  s.result = { kind: 'site', id: siteId, name: s.name, domain, port: null };
+                  s.result = {
+                    kind: 'site',
+                    id: siteId,
+                    name: s.name,
+                    domain,
+                    port: null,
+                    main: makeDefault,
+                  };
                   log('\n== Menyalin source ==\n');
                   await run(siteCopySteps({ domain, sourceDir, laravel: false }));
                   if (a.family === 'node-static' && a.node && rel) {
@@ -1030,7 +1126,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     Date.now(),
                   );
                   s.created = true;
-                  s.result = { kind: 'app', id: taskId, name: s.name, domain, port };
+                  s.result = { kind: 'app', id: taskId, name: s.name, domain, port, main: false };
                   log('\n== Menyiapkan aplikasi ==\n');
                   await run(
                     appSteps({
@@ -1108,6 +1204,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         domain: !!domain,
         installs: plan.installs.map((i) => (i.version ? `${i.item}:${i.version}` : i.item)),
         createDb: plan.chosen.createDb,
+        mainSite: makeDefault,
         env: b.env.length,
       });
       return { session: publicSession(s), job: toPublicJob(job, false) };
