@@ -15,6 +15,7 @@ type DbMode = 'auto' | 'name' | 'none' | 'manual';
 const TYPE_LABEL = { laravel: 'Laravel', php: 'PHP', node: 'Node.js', static: 'Statis' } as const;
 const STEP_LABEL: Record<string, string> = {
   periksa: 'pemeriksaan AWS',
+  aktif: 'pemeriksaan situs aktif di AWS',
   baca: 'pembacaan situs',
   mulai: 'persiapan di AWS',
   berkas: 'pengiriman berkas',
@@ -54,6 +55,10 @@ export function AwsCopyDialog({
       api<CopyPlan>(`/api/vms/${vmId}/aws-copy/plan?kind=${kind}&id=${encodeURIComponent(id)}`),
   });
   const p = plan.data;
+  const aws = p?.aws;
+  // Situs ini sedang melayani pengunjung di AWS (dibaca langsung dari AWS saat dialog dibuka). Penyalinan biasa
+  // tidak ditawarkan di keadaan ini; admin harus memilih "Timpa data di AWS" secara sadar atau membatalkan.
+  const needsOverwrite = aws?.siteActive === true;
 
   // Draft null = belum diubah pengguna; nilai awal diturunkan dari hasil bacaan (tanpa setState di effect).
   const [modeDraft, setModeDraft] = useState<DbMode | null>(null);
@@ -101,6 +106,9 @@ export function AwsCopyDialog({
           extraDomains,
           ...(p?.source.type === 'laravel' ? { workers } : {}),
           ...(dbUser ? { dbUser, dbPassword } : {}),
+          // Hanya dikirim bila admin memilih "Timpa data di AWS" untuk situs yang sedang aktif di AWS.
+          // Dalam keadaan lain field ini tidak ada sama sekali.
+          ...(needsOverwrite ? { overwrite: true } : {}),
         },
       });
     },
@@ -113,7 +121,6 @@ export function AwsCopyDialog({
     onError: (e: Error) => toast.show('error', e.message),
   });
 
-  const aws = p?.aws;
   const ready = !!p && !!aws?.configured && !!aws.approved;
   const prev = p?.previous;
   const dbFailed = !!prev && prev.lastOk === false && prev.failedStep === 'database';
@@ -147,17 +154,28 @@ export function AwsCopyDialog({
                 loading={start.isPending}
                 onClick={() => start.mutate({ mode: 'manual', name: effectiveDb })}
               >
-                Salin tanpa data database
+                {needsOverwrite ? 'Timpa tanpa data database' : 'Salin tanpa data database'}
               </Button>
             </>
           )}
-          <Button
-            loading={start.isPending}
-            disabled={!canSubmit}
-            onClick={() => start.mutate(undefined)}
-          >
-            Salin ke AWS
-          </Button>
+          {needsOverwrite ? (
+            <Button
+              variant="danger"
+              loading={start.isPending}
+              disabled={!canSubmit}
+              onClick={() => start.mutate(undefined)}
+            >
+              Timpa data di AWS
+            </Button>
+          ) : (
+            <Button
+              loading={start.isPending}
+              disabled={!canSubmit}
+              onClick={() => start.mutate(undefined)}
+            >
+              Salin ke AWS
+            </Button>
+          )}
         </>
       }
     >
@@ -193,6 +211,33 @@ export function AwsCopyDialog({
                 Buka pengaturan Server AWS
               </Link>{' '}
               lalu kembali ke sini.
+            </p>
+          )}
+
+          {ready && needsOverwrite && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 p-3 text-red-900"
+            >
+              <p className="flex items-center gap-1.5 font-medium">
+                <AlertTriangle aria-hidden="true" className="h-4 w-4" />
+                Situs ini sedang melayani pengunjung di AWS.
+              </p>
+              <p className="mt-1">
+                Menyalin menimpa data terbaru di AWS (database dan berkas). Pilih Batal bila tidak
+                yakin; pilih &quot;Timpa data di AWS&quot; hanya bila data di CT memang yang
+                terbaru. Aksi ini dicatat di audit log.
+              </p>
+            </div>
+          )}
+
+          {ready && !aws?.reachable && aws?.error && (
+            <p
+              role="status"
+              className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900"
+            >
+              Status situs di AWS tidak bisa dibaca sekarang ({aws.error}). Penyalinan tetap
+              memeriksanya lagi saat dimulai.
             </p>
           )}
 

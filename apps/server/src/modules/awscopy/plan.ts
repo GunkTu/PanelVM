@@ -361,6 +361,8 @@ export interface ManifestInput {
   dbEngineLabel: string;
   dbUser?: string;
   dbPassword?: string;
+  /** true HANYA bila admin memilih menimpa situs yang sedang aktif di AWS. */
+  overwrite?: boolean;
   size: number;
 }
 
@@ -380,6 +382,8 @@ export interface Manifest {
     password?: string;
   };
   size: number;
+  /** Hanya ada (true) bila admin memilih menimpa; tidak pernah dikirim dalam keadaan lain. */
+  timpa?: true;
 }
 
 export function buildManifest(i: ManifestInput): Manifest {
@@ -403,6 +407,7 @@ export function buildManifest(i: ManifestInput): Manifest {
         }
       : null,
     size: Math.max(0, Math.round(i.size)),
+    ...(i.overwrite === true ? { timpa: true as const } : {}),
   };
 }
 

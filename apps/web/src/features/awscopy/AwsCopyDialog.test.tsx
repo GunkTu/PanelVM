@@ -8,6 +8,17 @@ import { AwsCopyDialog } from './AwsCopyDialog';
 import { AwsCopyStatus } from './AwsCopyStatus';
 import type { CopyPlan } from './awsCopyApi';
 
+const awsInfo = (over: Partial<CopyPlan['aws']> = {}): CopyPlan['aws'] => ({
+  configured: true,
+  approved: true,
+  reachable: true,
+  siteExists: true,
+  siteActive: false,
+  activeDomains: [],
+  error: null,
+  ...over,
+});
+
 const plan = (over: Partial<CopyPlan> = {}): CopyPlan => ({
   source: {
     kind: 'site',
@@ -30,7 +41,7 @@ const plan = (over: Partial<CopyPlan> = {}): CopyPlan => ({
   warnings: ['Folder vendor tidak ada.'],
   suggestion: { workers: true, database: { mode: 'auto' } },
   previous: null,
-  aws: { configured: true, approved: true },
+  aws: awsInfo(),
   ...over,
 });
 
@@ -87,10 +98,82 @@ describe('AwsCopyDialog', () => {
         workers: true,
       },
     });
+    // Salinan biasa tidak boleh membawa field timpa/overwrite sama sekali.
+    const body = call?.[1]?.body as Record<string, unknown>;
+    expect('overwrite' in body).toBe(false);
+  });
+
+  it('situs lain aktif di AWS tetapi situs ini tidak: salin biasa, tanpa peringatan', async () => {
+    const { spy, onStarted } = setup(
+      plan({ aws: awsInfo({ siteActive: false, activeDomains: ['lain.contoh.com'] }) }),
+    );
+    await screen.findByText('toko-contoh-com');
+    expect(screen.queryByText(/sedang melayani pengunjung di AWS/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Timpa data di AWS' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Salin ke AWS' }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    const call = spy.mock.calls.find(([path]) => String(path).endsWith('/aws-copy'));
+    expect('overwrite' in (call?.[1]?.body as Record<string, unknown>)).toBe(false);
+  });
+
+  it('situs ini aktif di AWS: peringatan, tombol biasa hilang, timpa mengirim overwrite=true', async () => {
+    const { spy, onStarted } = setup(
+      plan({ aws: awsInfo({ siteActive: true, activeDomains: ['toko.contoh.com'] }) }),
+    );
+    await screen.findByText('toko-contoh-com');
+    expect(screen.getByText(/Situs ini sedang melayani pengunjung di AWS/)).toBeTruthy();
+    expect(screen.getByText(/Menyalin menimpa data terbaru di AWS/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Salin ke AWS' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Batal' })).toBeTruthy();
+    // Belum ada permintaan salin yang dikirim sebelum admin memilih.
+    expect(spy.mock.calls.some(([path]) => String(path).endsWith('/aws-copy'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Timpa data di AWS' }));
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    const call = spy.mock.calls.find(([path]) => String(path).endsWith('/aws-copy'));
+    expect(call?.[1]).toMatchObject({
+      method: 'POST',
+      body: { kind: 'site', id: 's1', overwrite: true },
+    });
+  });
+
+  it('situs aktif lalu Batal: tidak ada yang dikirim', async () => {
+    const onClose = vi.fn();
+    vi.spyOn(apiModule, 'api').mockImplementation(((path: string) =>
+      Promise.resolve(
+        path.includes('/aws-copy/plan') ? plan({ aws: awsInfo({ siteActive: true }) }) : {},
+      )) as typeof apiModule.api);
+    const spy = vi.mocked(apiModule.api);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <MemoryRouter>
+            <AwsCopyDialog
+              open
+              vmId="vm1"
+              kind="site"
+              id="s1"
+              onClose={onClose}
+              onStarted={() => {}}
+            />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('toko-contoh-com');
+    fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(spy.mock.calls.every(([path]) => String(path).includes('/aws-copy/plan'))).toBe(true);
+  });
+
+  it('status AWS tidak terbaca: dialog tetap terbuka dengan catatan, salin biasa tetap ada', async () => {
+    setup(plan({ aws: awsInfo({ reachable: false, error: 'Server AWS tidak bisa dijangkau.' }) }));
+    await screen.findByText('toko-contoh-com');
+    expect(screen.getByText(/Status situs di AWS tidak bisa dibaca/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Salin ke AWS' })).toBeTruthy();
   });
 
   it('AWS belum diatur: tombol dinonaktifkan dan ada tautan ke pengaturan', async () => {
-    setup(plan({ aws: { configured: false, approved: false } }));
+    setup(plan({ aws: awsInfo({ configured: false, approved: false, reachable: false }) }));
     await screen.findByText('toko-contoh-com');
     expect(
       (screen.getByRole('button', { name: 'Salin ke AWS' }) as HTMLButtonElement).disabled,
@@ -159,5 +242,23 @@ describe('AwsCopyStatus', () => {
     expect(screen.getByText(/Terakhir disalin ke AWS/)).toBeTruthy();
     expect(screen.getByText('Sukses')).toBeTruthy();
     expect(screen.getByText(/SSL belum terpasang/)).toBeTruthy();
+  });
+
+  it('ditolak karena situs aktif di AWS: tampil sebagai ditunda, bukan gagal', () => {
+    render(
+      <AwsCopyStatus
+        state={{
+          kind: 'site',
+          id: 's1',
+          dbChoice: null,
+          lastAt: Date.now(),
+          lastOk: false,
+          failedStep: 'aktif',
+          summary: null,
+        }}
+      />,
+    );
+    expect(screen.getByText(/Ditunda: situs sedang aktif di AWS/)).toBeTruthy();
+    expect(screen.queryByText('Gagal')).toBeNull();
   });
 });

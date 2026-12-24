@@ -14,7 +14,8 @@ export interface AwsCall {
 }
 
 export interface FakeAwsOptions {
-  mode?: () => string;
+  /** Nama situs (di AWS) yang sedang melayani pengunjung, seperti ACTIVE=1 pada fake-aws.js di rancangan. */
+  activeSites?: () => string[];
   phpVersions?: string[];
   diskFree?: number;
   ssl?: () => boolean;
@@ -71,20 +72,38 @@ export async function startFakeAws(opts: FakeAwsOptions = {}) {
             if (failCode)
               return reply({ ok: false, code: failCode, error: `simulasi ${failCode}` }, 1);
             switch (cmd) {
-              case 'status':
+              case 'status': {
+                const active = opts.activeSites?.() ?? [];
+                const sites = [
+                  { name: 'lama', domains: ['lama.contoh.com'], active: active.includes('lama') },
+                  ...active
+                    .filter((n) => n !== 'lama')
+                    .map((n) => ({ name: n, domains: [`${n}.contoh.com`], active: true })),
+                ];
                 return reply(
                   {
                     ok: true,
-                    mode: opts.mode?.() ?? 'standby',
                     disk_free: opts.diskFree ?? 8e9,
                     php_versions: opts.phpVersions ?? ['8.3', '8.5'],
                     db_engine: 'mariadb 11.8',
-                    sites: [{ name: 'lama', domains: ['lama.contoh.com'] }],
+                    active_domains: sites.filter((x) => x.active).flatMap((x) => x.domains),
+                    sites,
                   },
                   0,
                 );
-              case 'mulai':
+              }
+              case 'mulai': {
+                // Seperti penerima asli: situs yang sedang aktif ditolak kecuali manifest memuat timpa=true.
+                let m: { name?: string; timpa?: unknown } = {};
+                try {
+                  m = JSON.parse(stdin.toString('utf8')) as typeof m;
+                } catch {
+                  /* manifest rusak: biarkan penerima menerima apa adanya */
+                }
+                if (m.name && (opts.activeSites?.() ?? []).includes(m.name) && m.timpa !== true)
+                  return reply({ ok: false, code: 'SITUS_AKTIF', error: 'situs sedang aktif' }, 1);
                 return reply({ ok: true, job: JOB, warnings: [] }, 0);
+              }
               case 'terapkan':
                 return reply(
                   {

@@ -54,14 +54,14 @@ const fakeCt = await startFakeSsh({
   },
 });
 
-let awsMode = 'standby';
+let awsActive: string[] = [];
 let awsFail: Record<string, string> = {};
 let awsSilent = false;
 let awsHttp = 200;
 const awsPhp = ['8.3', '8.5'];
 const awsDisk = 8e9;
 const aws: FakeAws = await startFakeAws({
-  mode: () => awsMode,
+  activeSites: () => awsActive,
   fail: () => awsFail,
   silent: () => awsSilent,
   httpStatus: () => awsHttp,
@@ -146,7 +146,7 @@ beforeEach(() => {
     lock: true,
     grepHit: false,
   });
-  awsMode = 'standby';
+  awsActive = [];
   awsFail = {};
   awsSilent = false;
   awsHttp = 200;
@@ -202,7 +202,10 @@ describe('unit', () => {
   });
 
   it('galat AWS diterjemahkan ke pesan Indonesia dan teks dari AWS dirapikan', () => {
-    expect(awsFailure('MODE_AKTIF').message).toMatch(/mode aktif/i);
+    expect(awsFailure('SITUS_AKTIF').message).toMatch(/sedang melayani pengunjung di AWS/);
+    expect(awsFailure('SITUS_AKTIF').message).toMatch(/Timpa data di AWS/);
+    // MODE_AKTIF sudah tidak dipakai penerima: tidak lagi punya perlakuan khusus
+    expect(awsFailure('MODE_AKTIF').code).toBe('aws_failed');
     const e = awsFailure('GAGAL', 'baris1\u0000\nbaris2'.padEnd(500, 'x'));
     expect(e.message).not.toContain('\u0000');
     expect(e.message.length).toBeLessThan(500);
@@ -242,6 +245,7 @@ describe('otorisasi: hanya admin', () => {
       ['GET', base],
       ['GET', `${base}/plan?${q}`],
       ['POST', base, { kind: 'site', id: siteId }],
+      ['POST', base, { kind: 'site', id: siteId, overwrite: true }],
       ['GET', `${base}/dump?database=toko_db`],
     ];
     ctLog.length = 0;
@@ -301,10 +305,11 @@ describe('pengaturan koneksi AWS', () => {
     const ok = await call(app, admin, 'POST', '/api/admin/aws/test');
     expect(ok.statusCode, ok.body).toBe(200);
     expect(ok.json().status).toMatchObject({
-      mode: 'standby',
+      activeDomains: [],
       phpVersions: ['8.3', '8.5'],
       sites: 1,
     });
+    expect(ok.json().status).not.toHaveProperty('mode');
   });
 
   it('host key berubah ditolak dengan pesan khusus AWS; mengganti alamat mereset persetujuan', async () => {
@@ -386,7 +391,29 @@ describe('rencana (dialog konfirmasi)', () => {
     expect(JSON.stringify(p)).not.toContain(DB_PASSWORD);
     // hanya perintah baca di CT
     for (const c of ctLog) expect(c).not.toMatch(/'(rm|mv|cp|tee|chmod|chown|sed|dd|mkdir|touch)'/);
-    expect(aws.calls).toHaveLength(0);
+    // ke AWS hanya `status` (baca); tidak ada perintah yang mengubah apa pun
+    expect(cmds().every((c) => c === 'status')).toBe(true);
+  });
+
+  it('menyertakan keadaan situs ini di AWS: aktif, tidak aktif, dan situs lain yang aktif', async () => {
+    const url = `/api/vms/${vmId}/aws-copy/plan?kind=site&id=${siteId}`;
+    const a = (await call(app, admin, 'GET', url)).json().aws;
+    expect(a).toMatchObject({
+      configured: true,
+      approved: true,
+      reachable: true,
+      siteActive: false,
+    });
+    awsActive = ['lain-contoh-com'];
+    const b = (await call(app, admin, 'GET', url)).json().aws;
+    expect(b).toMatchObject({ siteActive: false, activeDomains: ['lain-contoh-com.contoh.com'] });
+    awsActive = ['toko-contoh-com'];
+    const c = (await call(app, admin, 'GET', url)).json().aws;
+    expect(c).toMatchObject({ siteActive: true, siteExists: true });
+    awsSilent = true; // AWS tidak menjawab: dialog tetap terbuka, dengan keterangan
+    const d = (await call(app, admin, 'GET', url)).json().aws;
+    expect(d.reachable).toBe(false);
+    expect(d.error).toBeTruthy();
   });
 
   it('peringatan: Laravel tanpa vendor, Node port tetap, tanpa package-lock', async () => {
@@ -525,14 +552,88 @@ describe('salin situs ke AWS', () => {
     expect(cmds()).not.toContain('kirim-env');
   });
 
-  it('AWS mode aktif: ditolak sebelum mengirim apa pun', async () => {
-    awsMode = 'aktif';
+  it('tanpa situs aktif di AWS: salin biasa sukses dan manifest tidak memuat "timpa"', async () => {
+    const job = await copySite();
+    expect(job.status, job.log).toBe('succeeded');
+    const manifest = JSON.parse(aws.calls[1]!.stdin.toString('utf8'));
+    expect('timpa' in manifest).toBe(false);
+  });
+
+  it('situs LAIN sedang aktif di AWS: situs ini tetap bisa disalin (tidak ada penolakan global)', async () => {
+    awsActive = ['lain-contoh-com', 'lama'];
+    const job = await copySite();
+    expect(job.status, job.log).toBe('succeeded');
+    expect(cmds()).toContain('terapkan');
+    expect('timpa' in JSON.parse(aws.calls[1]!.stdin.toString('utf8'))).toBe(false);
+  });
+
+  it('situs ini aktif di AWS tanpa konfirmasi: tidak ada yang dikirim, galat jelas, pilihan ditawarkan', async () => {
+    awsActive = ['toko-contoh-com'];
+    ctLog.length = 0;
     const job = await copySite();
     expect(job.status).toBe('failed');
-    expect(job.log).toMatch(/mode aktif/i);
-    expect(cmds()).toEqual(['status']);
-    // CT tidak disentuh sama sekali
-    expect(ctLog.filter((c) => c.includes("'tar'"))).toHaveLength(0);
+    expect(job.log).toMatch(/sedang melayani pengunjung di AWS/);
+    expect(job.log).toMatch(/Timpa data di AWS/);
+    expect(cmds()).toEqual(['status']); // tanpa mulai/kirim apa pun
+    expect(ctLog).toHaveLength(0); // CT bahkan belum dibaca
+    const item = (await call(app, admin, 'GET', `/api/vms/${vmId}/aws-copy`))
+      .json()
+      .items.find((i: { id: string }) => i.id === siteId);
+    expect(item).toMatchObject({ lastOk: false, failedStep: 'aktif' });
+    expect(
+      JSON.stringify(
+        ctx.db.prepare("SELECT * FROM audit_logs WHERE action = 'awscopy.overwrite'").all(),
+      ),
+    ).toContain('"result":"denied"');
+  });
+
+  it('situs ini aktif di AWS dengan konfirmasi timpa: manifest timpa=true dan salinan berjalan, tercatat di audit', async () => {
+    awsActive = ['toko-contoh-com'];
+    const job = await copySite({ overwrite: true });
+    expect(job.status, job.log).toBe('succeeded');
+    expect(cmds()).toEqual([
+      'status',
+      'mulai',
+      'kirim-berkas',
+      'kirim-env',
+      'kirim-db',
+      'terapkan',
+    ]);
+    expect(JSON.parse(aws.calls[1]!.stdin.toString('utf8')).timpa).toBe(true);
+    const rows = ctx.db
+      .prepare(
+        "SELECT * FROM audit_logs WHERE action IN ('awscopy.overwrite', 'awscopy.start') ORDER BY id DESC LIMIT 2",
+      )
+      .all() as {
+      action: string;
+      user_id: string;
+      target: string;
+      result: string;
+      meta: string | null;
+    }[];
+    const ow = rows.find((r) => r.action === 'awscopy.overwrite')!;
+    expect(ow).toMatchObject({ result: 'ok', target: 'toko.contoh.com' });
+    expect(ow.user_id).toBeTruthy();
+    expect(rows.find((r) => r.action === 'awscopy.start')!.meta).toContain('"overwrite":true');
+  });
+
+  it('timpa dipilih tetapi situs tidak aktif: "timpa" tidak dikirim', async () => {
+    const job = await copySite({ overwrite: true });
+    expect(job.status, job.log).toBe('succeeded');
+    expect('timpa' in JSON.parse(aws.calls[1]!.stdin.toString('utf8'))).toBe(false);
+  });
+
+  it('SITUS_AKTIF dari penerima (status lama sebelum klik): bukan kegagalan umum, pilihan timpa ditawarkan', async () => {
+    awsFail = { mulai: 'SITUS_AKTIF' };
+    const job = await copySite();
+    expect(job.status).toBe('failed');
+    expect(job.log).toMatch(/sedang melayani pengunjung di AWS/);
+    expect(job.log).not.toMatch(/AWS gagal memproses permintaan/);
+    const item = (await call(app, admin, 'GET', `/api/vms/${vmId}/aws-copy`))
+      .json()
+      .items.find((i: { id: string }) => i.id === siteId);
+    expect(item).toMatchObject({ failedStep: 'aktif' });
+    expect(cmds()).not.toContain('batal'); // belum ada job di AWS yang perlu dibatalkan
   });
 
   it('versi PHP belum ada di AWS: gagal sebelum mulai', async () => {

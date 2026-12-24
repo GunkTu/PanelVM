@@ -18,7 +18,8 @@ import type { AwsTarget } from '../awscopy/awsCopyApi';
 interface AwsStatus {
   ok: boolean;
   status: {
-    mode: string | null;
+    /** Domain yang sedang dilayani AWS (dialihkan ke sana). Kosong = semua pengunjung masih ke CT. */
+    activeDomains: string[];
     diskFree: number | null;
     phpVersions: string[];
     dbEngine: string | null;
@@ -290,11 +291,19 @@ export function AdminAwsPage() {
                 </div>
                 {status && (
                   <dl className="mt-3 grid max-w-md grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-slate-50 p-3 text-sm">
-                    <dt className="text-slate-500">Mode</dt>
+                    <dt className="text-slate-500">Domain aktif di AWS</dt>
                     <dd>
-                      <Badge tone={status.mode === 'aktif' ? 'warning' : 'success'}>
-                        {status.mode ?? 'tidak diketahui'}
-                      </Badge>
+                      {status.activeDomains.length === 0 ? (
+                        <Badge tone="success">Tidak ada</Badge>
+                      ) : (
+                        <span className="flex flex-wrap gap-1">
+                          {status.activeDomains.map((d) => (
+                            <Badge key={d} tone="warning">
+                              {d}
+                            </Badge>
+                          ))}
+                        </span>
+                      )}
                     </dd>
                     <dt className="text-slate-500">Sisa disk</dt>
                     <dd>{status.diskFree !== null ? formatBytes(status.diskFree) : '-'}</dd>

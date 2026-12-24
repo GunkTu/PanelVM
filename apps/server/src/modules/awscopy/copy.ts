@@ -15,16 +15,18 @@ import {
   inspectSource,
   MAX_SEND_BYTES,
   resolveDb,
+  siteNameOf,
   tarArgv,
   type DbChoice,
   type Inspection,
   type Source,
 } from './plan.js';
-import { awsFailure, runAws } from './remote.js';
+import { awsFailure, awsSiteInfo, runAws } from './remote.js';
 import { openAws } from './target.js';
 
 /** Langkah yang bisa gagal; disimpan agar UI tahu tombol apa yang pantas ditawarkan. */
-export type CopyStep = 'periksa' | 'baca' | 'mulai' | 'berkas' | 'env' | 'database' | 'terapkan';
+export type CopyStep =
+  'periksa' | 'aktif' | 'baca' | 'mulai' | 'berkas' | 'env' | 'database' | 'terapkan';
 
 export interface CopyRequest {
   src: Source;
@@ -35,6 +37,10 @@ export interface CopyRequest {
   /** Hanya bila kredensial database tidak ada di .env. Tidak pernah dicatat atau disimpan. */
   dbUser?: string;
   dbPassword?: string;
+  /** Admin memilih menimpa data situs yang sedang aktif di AWS. Hanya berlaku bila situs memang aktif. */
+  overwrite?: boolean;
+  /** Untuk audit. */
+  actor: { userId: string; ip?: string };
 }
 
 export interface CopySummary {
@@ -195,8 +201,32 @@ export async function runCopy(
     log(`[1/7] Memeriksa server AWS...\n`);
     aws = await openAws(ctx);
     const status = await runAws(aws, 'status');
-    if (status.mode === 'aktif') throw awsFailure('MODE_AKTIF');
-    log(`      AWS siap (mode: ${String(status.mode ?? 'tidak diketahui')}).\n`);
+    log(`      AWS siap.\n`);
+
+    // Pemeriksaan per situs (bukan global): situs lain yang sedang aktif tidak menghalangi salinan ini.
+    const siteInfo = awsSiteInfo(status, siteNameOf(src.domain));
+    const overwriting = req.overwrite === true && siteInfo.active;
+    const auditOverwrite = (result: 'ok' | 'denied') =>
+      ctx.audit.record({
+        userId: req.actor.userId,
+        vmId: vm.id,
+        ip: req.actor.ip,
+        action: 'awscopy.overwrite',
+        target: src.domain,
+        result,
+        meta: { overwrite: result === 'ok' },
+      });
+    if (siteInfo.active && !overwriting) {
+      // Belum ada yang dikirim ke AWS dan CT belum dibaca. Admin harus memilih "Timpa data di AWS" secara eksplisit.
+      auditOverwrite('denied');
+      throw awsFailure('SITUS_AKTIF');
+    }
+    if (overwriting) {
+      auditOverwrite('ok');
+      log(
+        '      Situs ini sedang melayani pengunjung di AWS; atas pilihan admin, data di AWS (database dan berkas) akan ditimpa.\n',
+      );
+    }
 
     // 2. Baca situs di CT (hanya baca).
     step = 'baca';
@@ -236,6 +266,7 @@ export async function runCopy(
       src,
       extraDomains: req.extraDomains,
       workers: req.workers ?? (src.type === 'laravel' && hasWorkers),
+      ...(overwriting ? { overwrite: true } : {}),
       db,
       dbEngineLabel: insp.dbEngine
         ? `${insp.dbEngine.flavor} ${insp.dbEngine.version}`.trim()
@@ -349,6 +380,8 @@ export async function runCopy(
       );
     saveState(ctx, vm, src, { lastOk: true, failedStep: null, summary });
   } catch (e) {
+    // SITUS_AKTIF bukan kegagalan umum: UI menawarkan pilihan timpa/batal, jadi dicatat sebagai langkah tersendiri.
+    if (e instanceof AppError && e.code === 'aws_site_active') step = 'aktif';
     saveState(ctx, vm, src, {
       lastOk: false,
       failedStep: step,

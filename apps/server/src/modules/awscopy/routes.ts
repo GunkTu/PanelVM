@@ -3,7 +3,7 @@ import { createGzip } from 'node:zlib';
 import { z } from 'zod';
 import { actor, requireAdmin } from '../../auth/plugin.js';
 import type { Ctx } from '../../context.js';
-import { AppError } from '../../errors.js';
+import { AppError, forbidden } from '../../errors.js';
 import { rateLimit } from '../../ratelimit.js';
 import { assertVmAccess, type VmRow } from '../../rbac/index.js';
 import { HostKeyError, scanHostKey } from '../../ssh/connect.js';
@@ -20,7 +20,7 @@ import {
   siteNameOf,
   type CopyKind,
 } from './plan.js';
-import { runAws } from './remote.js';
+import { activeDomainsOf, awsSiteInfo, runAws } from './remote.js';
 import {
   awsConnError,
   encryptedKeyPair,
@@ -69,6 +69,8 @@ const startBody = z.object({
     .default({ mode: 'auto' }),
   extraDomains: z.array(domain).max(5).default([]),
   workers: z.boolean().optional(),
+  /** Timpa data situs yang sedang aktif di AWS. Khusus admin; tanpa ini situs aktif ditolak. */
+  overwrite: z.boolean().optional(),
   dbUser: z
     .string()
     .regex(
@@ -243,7 +245,7 @@ export function awsCopyRoutes(app: FastifyInstance, ctx: Ctx): void {
           return {
             ok: true,
             status: {
-              mode: typeof s.mode === 'string' ? s.mode : null,
+              activeDomains: activeDomainsOf(s),
               diskFree: typeof s.disk_free === 'number' ? s.disk_free : null,
               phpVersions: Array.isArray(s.php_versions) ? s.php_versions.map(String) : [],
               dbEngine: typeof s.db_engine === 'string' ? s.db_engine : null,
@@ -290,6 +292,33 @@ export function awsCopyRoutes(app: FastifyInstance, ctx: Ctx): void {
       const prev = db.prepare(`SELECT * FROM aws_copies WHERE ${col} = ?`).get(src.id) as
         CopyRow | undefined;
       const t = loadTarget(db);
+      // Keadaan situs ini di AWS (hanya baca; `status`). Gagal menjangkau AWS tidak menggagalkan dialog.
+      const awsInfo = {
+        configured: !!t,
+        approved: !!t?.host_key_fingerprint,
+        reachable: false,
+        siteExists: false,
+        siteActive: false,
+        activeDomains: [] as string[],
+        error: null as string | null,
+      };
+      if (t?.host_key_fingerprint) {
+        try {
+          const client = await openAws(ctx);
+          try {
+            const st = await runAws(client, 'status', { timeoutMs: 20_000 });
+            const site = awsSiteInfo(st, siteNameOf(src.domain));
+            awsInfo.reachable = true;
+            awsInfo.siteExists = site.exists;
+            awsInfo.siteActive = site.active;
+            awsInfo.activeDomains = activeDomainsOf(st);
+          } finally {
+            client.end();
+          }
+        } catch (e) {
+          awsInfo.error = e instanceof AppError ? e.message : 'Server AWS tidak bisa dijangkau.';
+        }
+      }
       return {
         source: {
           kind: src.kind,
@@ -312,7 +341,7 @@ export function awsCopyRoutes(app: FastifyInstance, ctx: Ctx): void {
         warnings: insp.warnings,
         suggestion: { workers, database: { mode: 'auto' as const } },
         previous: prev ? publicState(prev) : null,
-        aws: { configured: !!t, approved: !!t?.host_key_fingerprint },
+        aws: awsInfo,
       };
     },
   );
@@ -329,6 +358,10 @@ export function awsCopyRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (!t) throw notConfigured();
       if (!t.host_key_fingerprint)
         throw awsConnError(new HostKeyError('', null), t.host, t.username);
+      // Menimpa data situs yang sedang aktif hanya boleh oleh admin. requireAdmin sudah menolak yang lain; cek ini
+      // sengaja diulang di sini agar aturannya tetap berlaku bila guard rute berubah.
+      if (b.overwrite && actor(req).role !== 'admin')
+        throw forbidden('Hanya admin yang boleh menimpa data situs yang sedang aktif di AWS.');
       if (b.extraDomains.includes(src.domain))
         throw new AppError(
           400,
@@ -358,13 +391,22 @@ export function awsCopyRoutes(app: FastifyInstance, ctx: Ctx): void {
               db: { mode: b.database.mode, ...(b.database.name ? { name: b.database.name } : {}) },
               extraDomains: b.extraDomains,
               ...(b.workers !== undefined ? { workers: b.workers } : {}),
+              ...(b.overwrite ? { overwrite: true } : {}),
+              actor: { userId, ip: req.ip },
               ...(b.dbUser ? { dbUser: b.dbUser } : {}),
               ...(b.dbPassword ? { dbPassword: b.dbPassword } : {}),
             },
             log,
           ),
       );
-      rec(req, 'start', src.title, 'ok', { kind: b.kind, dbMode: b.database.mode }, vm.id);
+      rec(
+        req,
+        'start',
+        src.title,
+        'ok',
+        { kind: b.kind, dbMode: b.database.mode, overwrite: b.overwrite === true },
+        vm.id,
+      );
       reply.code(202);
       return toPublicJob(job, false);
     },

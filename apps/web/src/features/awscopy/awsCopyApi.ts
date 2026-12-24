@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 
 export type CopyKind = 'site' | 'app';
-export type CopyStep = 'periksa' | 'baca' | 'mulai' | 'berkas' | 'env' | 'database' | 'terapkan';
+export type CopyStep =
+  'periksa' | 'aktif' | 'baca' | 'mulai' | 'berkas' | 'env' | 'database' | 'terapkan';
 
 export interface CopySummary {
   httpStatus: number | null;
@@ -57,7 +58,17 @@ export interface CopyPlan {
   warnings: string[];
   suggestion: { workers: boolean; database: { mode: 'auto' } };
   previous: CopyState | null;
-  aws: { configured: boolean; approved: boolean };
+  /** Keadaan situs ini di AWS, dibaca saat dialog dibuka (hanya baca). Gagal menjangkau AWS tidak menggagalkan dialog. */
+  aws: {
+    configured: boolean;
+    approved: boolean;
+    reachable: boolean;
+    siteExists: boolean;
+    /** Situs ini sedang melayani pengunjung di AWS: menyalin akan menimpa data terbaru di sana. */
+    siteActive: boolean;
+    activeDomains: string[];
+    error: string | null;
+  };
 }
 
 export interface AwsTarget {

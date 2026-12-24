@@ -5,6 +5,14 @@ import type { CopyState } from './awsCopyApi';
 /** Baris kecil "Terakhir disalin ke AWS: <waktu>, sukses/gagal" di daftar Website. */
 export function AwsCopyStatus({ state }: { state: CopyState | undefined }) {
   if (!state || state.lastAt === null) return null;
+  // Ditolak karena situs ini sedang melayani pengunjung di AWS dan penimpaan belum disetujui: bukan kegagalan.
+  if (!state.lastOk && state.failedStep === 'aktif')
+    return (
+      <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+        <span>Terakhir dicoba disalin ke AWS: {formatTime(state.lastAt)}</span>
+        <Badge tone="warning">Ditunda: situs sedang aktif di AWS</Badge>
+      </p>
+    );
   return (
     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
       <span>Terakhir disalin ke AWS: {formatTime(state.lastAt)}</span>

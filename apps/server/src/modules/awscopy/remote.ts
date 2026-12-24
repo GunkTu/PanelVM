@@ -47,11 +47,11 @@ export function awsFailure(code: string | undefined, detail?: unknown): AppError
   const d = tidy(detail);
   const more = d ? ` Pesan dari AWS: ${d}` : '';
   switch (code) {
-    case 'MODE_AKTIF':
+    case 'SITUS_AKTIF':
       return new AppError(
         409,
-        'aws_mode_aktif',
-        'Server AWS sedang melayani pengunjung (mode aktif), jadi tidak menerima salinan baru. Kembalikan ke rumah lewat panel AWS terlebih dulu, lalu coba lagi.',
+        'aws_site_active',
+        'Situs ini sedang melayani pengunjung di AWS. Menyalin menimpa data terbaru di AWS (database dan berkas). Pilih "Timpa data di AWS" bila memang ingin menimpa, atau batalkan.',
       );
     case 'SIBUK':
       return new AppError(
@@ -209,4 +209,24 @@ export function runAws(
       }
     });
   });
+}
+
+/** Domain yang sedang dilayani AWS (field `active_domains` dari `status`). */
+export function activeDomainsOf(status: AwsReply): string[] {
+  return Array.isArray(status.active_domains)
+    ? status.active_domains.filter((d): d is string => typeof d === 'string').slice(0, 100)
+    : [];
+}
+
+/**
+ * Keadaan satu situs di AWS menurut `status.sites[]`, dicocokkan lewat `name`. Situs yang belum ada di AWS dianggap
+ * tidak aktif. Hanya `active === true` yang dihitung aktif.
+ */
+export function awsSiteInfo(status: AwsReply, name: string): { exists: boolean; active: boolean } {
+  const sites: unknown[] = Array.isArray(status.sites) ? status.sites : [];
+  const s = sites.find(
+    (x): x is { name: string; active?: unknown } =>
+      !!x && typeof x === 'object' && (x as { name?: unknown }).name === name,
+  );
+  return { exists: !!s, active: s?.active === true };
 }
