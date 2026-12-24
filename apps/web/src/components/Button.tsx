@@ -78,8 +78,9 @@ export function Button({
   );
 }
 
-const iconSizes: Record<'sm' | 'md', string> = {
+const iconSizes: Record<'sm' | 'md' | 'lg', string> = {
   sm: 'h-8 w-8 [&>svg]:h-4 [&>svg]:w-4',
+  lg: 'h-10 w-10 [&>svg]:h-[1.125rem] [&>svg]:w-[1.125rem]',
   md: 'h-9 w-9 [&>svg]:h-[1.125rem] [&>svg]:w-[1.125rem]',
 };
 
@@ -95,7 +96,7 @@ export function IconButton({
 }: Omit<ComponentProps<'button'>, 'children'> & {
   label: string;
   icon: ReactNode;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'lg';
   tone?: 'default' | 'danger';
 }) {
   return (

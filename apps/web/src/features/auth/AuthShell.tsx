@@ -1,5 +1,6 @@
 import { SquareTerminal } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { ThemeToggle } from '../../components';
 
 /**
  * Kerangka halaman masuk (login, 2FA, setup 2FA): latar navy gelap dengan cahaya lembut yang bergerak pelan dan
@@ -21,6 +22,10 @@ export function AuthShell({
         <div className="auth-blob-a absolute -top-[20%] -left-[15%] h-[70vmax] w-[70vmax] rounded-full bg-[radial-gradient(closest-side,rgb(22_51_118/0.95),transparent)]" />
         <div className="auth-blob-b absolute -right-[20%] -bottom-[30%] h-[60vmax] w-[60vmax] rounded-full bg-[radial-gradient(closest-side,rgb(245_183_0/0.16),transparent)]" />
         <div className="absolute inset-0 [background-image:linear-gradient(rgb(255_255_255/0.06)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.06)_1px,transparent_1px)] [background-size:56px_56px] [mask-image:radial-gradient(ellipse_at_center,black_25%,transparent_72%)]" />
+      </div>
+
+      <div className="palette-light absolute top-4 right-4">
+        <ThemeToggle onDark />
       </div>
 
       <main className="w-full max-w-[25rem] animate-pop-in">

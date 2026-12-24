@@ -104,6 +104,14 @@
   --color-focus: #f4bd20;
 }
 
+:root {
+  --chart-grid: #e2e8f0;
+  --chart-text: #64748b;
+  --chart-axis: #94a3b8;
+  --chart-ink: #101f3a;
+  --chart-surface: #ffffff;
+}
+
 /* Skala slate mode malam; .palette-restore memulihkannya di dalam area palette-light (mis. popup di header). */
 .dark,
 .dark .palette-restore {
@@ -189,13 +197,6 @@
   --chart-axis: #4a5b80;
   --chart-ink: #8fb0ff;
   --chart-surface: #121b2e;
-}
-:root {
-  --chart-grid: #e2e8f0;
-  --chart-text: #64748b;
-  --chart-axis: #94a3b8;
-  --chart-ink: #101f3a;
-  --chart-surface: #ffffff;
 }
 
 /* Latar halaman masuk: dua cahaya yang melayang pelan (hanya transform). */

@@ -31,7 +31,7 @@ export interface MenuAction {
   onSelect?: () => void;
 }
 
-const MENU_W = 208;
+const MENU_MIN_W = 208;
 
 /**
  * Menu tarik-turun yang dirender di portal (tidak terpotong tabel yang bisa digulir), bisa dipakai dengan keyboard:
@@ -59,7 +59,12 @@ export function DropdownMenu({
   align?: 'start' | 'end';
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const [pos, setPos] = useState<{
+    left?: number;
+    right?: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const menuId = useId();
@@ -76,17 +81,18 @@ export function DropdownMenu({
   const openMenu = () => {
     if (!anchor) return;
     const r = anchor.getBoundingClientRect();
-    const left =
+    // Menu selebar isinya (min 208px): rata kanan memakai `right` agar tepi kanan menyatu dengan pemicu.
+    const side =
       align === 'end'
-        ? Math.max(8, Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8))
-        : Math.max(8, Math.min(r.left, window.innerWidth - MENU_W - 8));
+        ? { right: Math.max(8, window.innerWidth - r.right) }
+        : { left: Math.max(8, Math.min(r.left, window.innerWidth - MENU_MIN_W - 8)) };
     const room = window.innerHeight - r.bottom;
     // Perkiraan tinggi: 36px per item + padding; membalik ke atas bila bawah sempit dan atas lebih lega.
     const need = visible.length * 36 + 16;
     setPos(
       room < need && r.top > room
-        ? { left, bottom: window.innerHeight - r.top + 6 }
-        : { left, top: r.bottom + 6 },
+        ? { ...side, bottom: window.innerHeight - r.top + 6 }
+        : { ...side, top: r.bottom + 6 },
     );
     setOpen(true);
   };
@@ -173,8 +179,14 @@ export function DropdownMenu({
             role="menu"
             aria-label={label}
             onKeyDown={onMenuKey}
-            style={{ left: pos.left, top: pos.top, bottom: pos.bottom, width: MENU_W }}
-            className="fixed z-50 rounded-xl border border-slate-200 bg-surface py-1 text-sm shadow-(--shadow-pop) animate-pop-in"
+            style={{
+              left: pos.left,
+              right: pos.right,
+              top: pos.top,
+              bottom: pos.bottom,
+              minWidth: MENU_MIN_W,
+            }}
+            className="fixed z-50 w-max max-w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-slate-200 bg-surface py-1 text-sm shadow-(--shadow-pop) animate-pop-in"
           >
             {visible.map((it) => {
               const cls = `flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${

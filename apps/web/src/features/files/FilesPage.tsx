@@ -33,8 +33,8 @@ import {
   Pencil,
   RefreshCw,
   Scissors,
-  Search,
   Settings2,
+  Star,
   Trash2,
   Upload,
   X,
@@ -44,9 +44,12 @@ import {
   Button,
   ButtonAnchor,
   ConfirmDialog,
+  DropdownMenu,
+  IconButton,
   Input,
   Modal,
   PageHeader,
+  SearchInput,
   Skeleton,
   useToast,
 } from '../../components';
@@ -812,140 +815,165 @@ export function FilesPage() {
         title="File Manager"
         description="Jelajahi, unggah, edit, salin, dan kelola file di VM ini. Klik file teks untuk langsung mengedit; klik kanan untuk menu lengkap."
       />
-      <div className="card p-4">
+      <div className="card p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-2">
-          {QUICK.map(([p, t]) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => go(p)}
-              className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-sm text-slate-700 transition-colors hover:border-navy hover:bg-surface hover:text-ink"
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {editPath === null ? (
-          <nav
-            aria-label="Lokasi"
-            className="mt-3 flex flex-wrap items-center gap-0.5 rounded-lg bg-slate-50 px-4 py-2.5 font-mono text-sm"
-          >
-            <button
-              type="button"
-              className="rounded px-1 text-info-fg hover:bg-blue-50 hover:underline"
-              aria-label="Folder akar"
-              onClick={() => go('/')}
-            >
-              <Home aria-hidden="true" className="h-4 w-4" />
-            </button>
-            {crumbs.map((c, i) => (
-              <span key={i} className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  className="rounded px-1 text-info-fg hover:bg-blue-50 hover:underline"
-                  onClick={() => go(`/${crumbs.slice(0, i + 1).join('/')}`)}
-                >
-                  {c}
-                </button>
-                {i < crumbs.length - 1 && (
-                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
-                )}
-              </span>
-            ))}
-            <button
-              type="button"
-              aria-label="Ketik path"
-              title="Ketik path"
-              className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-ink"
-              onClick={() => setEditPath(path)}
-            >
-              <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </nav>
-        ) : (
-          <form
-            className="mt-3 flex gap-2"
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              if (editPath.startsWith('/')) go(editPath.replace(/\/+$/, '') || '/');
-              else toast.show('error', 'Path harus diawali / (contoh: /var/www).');
-            }}
-          >
-            <input
-              aria-label="Path"
-              autoFocus
-              value={editPath}
-              onChange={(e) => setEditPath(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setEditPath(null)}
-              className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 font-mono text-sm"
-            />
-            <Button type="submit">Buka</Button>
-            <Button variant="ghost" onClick={() => setEditPath(null)}>
-              Batal
-            </Button>
-          </form>
-        )}
-
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button
-            variant="ghost"
-            icon={<ArrowUp className="h-4 w-4" />}
+          <IconButton
+            size="lg"
+            label="Naik satu folder"
+            icon={<ArrowUp aria-hidden="true" />}
             disabled={path === '/'}
             onClick={() => go(parentPath(path))}
-          >
-            Naik
-          </Button>
-          <Button
-            variant="secondary"
-            icon={<FilePlus className="h-4 w-4" />}
-            onClick={(e) =>
-              openMenuBelow(e.currentTarget, [
-                {
-                  key: 'nf',
-                  label: 'File baru',
-                  icon: <FilePlus className="h-4 w-4" />,
-                  onSelect: () => {
-                    setName('');
-                    setDialog({ kind: 'newfile' });
-                  },
-                },
-                {
-                  key: 'nd',
-                  label: 'Folder baru',
-                  icon: <FolderPlus className="h-4 w-4" />,
-                  onSelect: () => {
-                    setName('');
-                    setDialog({ kind: 'mkdir' });
-                  },
-                },
-              ])
+            className="border border-slate-300 bg-surface shadow-xs"
+          />
+          {editPath === null ? (
+            <nav
+              aria-label="Lokasi"
+              className="flex min-h-10 min-w-0 flex-1 flex-wrap items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm"
+            >
+              <button
+                type="button"
+                className="rounded px-1 text-info-fg hover:bg-blue-50 hover:underline"
+                aria-label="Folder akar"
+                onClick={() => go('/')}
+              >
+                <Home aria-hidden="true" className="h-4 w-4" />
+              </button>
+              {crumbs.map((c, i) => (
+                <span key={i} className="flex items-center gap-0.5">
+                  <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+                  <button
+                    type="button"
+                    aria-current={i === crumbs.length - 1 ? 'page' : undefined}
+                    className={`rounded px-1 hover:bg-blue-50 hover:underline ${i === crumbs.length - 1 ? 'font-semibold text-ink' : 'text-info-fg'}`}
+                    onClick={() => go(`/${crumbs.slice(0, i + 1).join('/')}`)}
+                  >
+                    {c}
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                aria-label="Ketik path"
+                title="Ketik path"
+                className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-ink"
+                onClick={() => setEditPath(path)}
+              >
+                <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </nav>
+          ) : (
+            <form
+              className="flex min-w-0 flex-1 gap-2"
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                if (editPath.startsWith('/')) go(editPath.replace(/\/+$/, '') || '/');
+                else toast.show('error', 'Path harus diawali / (contoh: /var/www).');
+              }}
+            >
+              <input
+                aria-label="Path"
+                autoFocus
+                value={editPath}
+                onChange={(e) => setEditPath(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setEditPath(null)}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 font-mono text-sm"
+              />
+              <Button type="submit">Buka</Button>
+              <Button variant="ghost" onClick={() => setEditPath(null)}>
+                Batal
+              </Button>
+            </form>
+          )}
+          <DropdownMenu
+            label="Pintasan lokasi"
+            items={QUICK.map(([p, t]) => ({
+              key: p,
+              label: t,
+              icon: <Folder />,
+              checked: path === p,
+              onSelect: () => go(p),
+            }))}
+            trigger={(tp) => (
+              <Button variant="ghost" icon={<Star />} {...tp}>
+                Pintasan <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          />
+          <IconButton
+            size="lg"
+            label="Muat ulang"
+            icon={
+              <RefreshCw aria-hidden="true" className={list.isFetching ? 'animate-spin' : ''} />
             }
-          >
-            Baru <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
-          </Button>
-          <Button
-            icon={<Upload className="h-4 w-4" />}
-            loading={uploading}
-            onClick={(e) =>
-              openMenuBelow(e.currentTarget, [
-                {
-                  key: 'pc',
-                  label: 'Dari komputer...',
-                  icon: <Upload className="h-4 w-4" />,
-                  onSelect: () => fileInput.current?.click(),
+            onClick={() => void refresh()}
+          />
+          <DropdownMenu
+            label="Pengaturan tampilan"
+            items={settingsMenu()}
+            trigger={(tp) => (
+              <IconButton
+                size="lg"
+                label="Pengaturan tampilan"
+                icon={<Settings2 aria-hidden="true" />}
+                {...tp}
+              />
+            )}
+          />
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+          <DropdownMenu
+            label="Unggah"
+            align="start"
+            items={[
+              {
+                key: 'pc',
+                label: 'Dari komputer...',
+                icon: <Upload />,
+                onSelect: () => fileInput.current?.click(),
+              },
+              {
+                key: 'url',
+                label: 'Dari URL / Google Drive...',
+                icon: <Link2 />,
+                onSelect: () => setDialog({ kind: 'uploadUrl' }),
+              },
+            ]}
+            trigger={(tp) => (
+              <Button icon={<Upload />} loading={uploading} {...tp}>
+                Unggah <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          />
+          <DropdownMenu
+            label="Buat baru"
+            align="start"
+            items={[
+              {
+                key: 'nf',
+                label: 'File baru',
+                icon: <FilePlus />,
+                onSelect: () => {
+                  setName('');
+                  setDialog({ kind: 'newfile' });
                 },
-                {
-                  key: 'url',
-                  label: 'Dari URL / Google Drive...',
-                  icon: <Link2 className="h-4 w-4" />,
-                  onSelect: () => setDialog({ kind: 'uploadUrl' }),
+              },
+              {
+                key: 'nd',
+                label: 'Folder baru',
+                icon: <FolderPlus />,
+                onSelect: () => {
+                  setName('');
+                  setDialog({ kind: 'mkdir' });
                 },
-              ])
-            }
-          >
-            Unggah <ChevronDown aria-hidden="true" className="ml-1 h-3.5 w-3.5" />
-          </Button>
+              },
+            ]}
+            trigger={(tp) => (
+              <Button variant="ghost" icon={<FilePlus />} {...tp}>
+                Baru <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          />
           <input
             ref={fileInput}
             type="file"
@@ -958,7 +986,7 @@ export function FilesPage() {
           />
           <Button
             variant="ghost"
-            icon={<ClipboardPaste className="h-4 w-4" />}
+            icon={<ClipboardPaste />}
             disabled={!clip}
             loading={paste.isPending}
             onClick={doPaste}
@@ -966,32 +994,12 @@ export function FilesPage() {
           >
             Tempel{clip ? ` (${clip.names.length})` : ''}
           </Button>
-          <div className="relative ml-auto flex items-center">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute left-2.5 h-4 w-4 text-slate-400"
-            />
-            <input
-              aria-label="Cari di folder ini"
-              placeholder="Cari di folder ini"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              className="h-10 w-44 rounded-lg border border-slate-300 pr-2 pl-8 text-sm sm:w-56"
-            />
-          </div>
-          <Button
-            variant="ghost"
-            aria-label="Muat ulang"
-            title="Muat ulang"
-            icon={<RefreshCw className={`h-4 w-4 ${list.isFetching ? 'animate-spin' : ''}`} />}
-            onClick={() => void refresh()}
-          />
-          <Button
-            variant="ghost"
-            aria-label="Pengaturan tampilan"
-            title="Pengaturan tampilan"
-            icon={<Settings2 className="h-4 w-4" />}
-            onClick={(e) => openMenuBelow(e.currentTarget, settingsMenu())}
+          <SearchInput
+            className="ml-auto max-w-56 sm:max-w-64 [&_input]:h-10"
+            label="Cari di folder ini"
+            placeholder="Cari di folder ini"
+            value={filter}
+            onChange={setFilter}
           />
         </div>
 
@@ -1087,7 +1095,7 @@ export function FilesPage() {
         )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase">
+            <thead className="border-b border-slate-200 bg-slate-50/80 text-[0.7rem] tracking-wider text-slate-500 uppercase [&_button]:uppercase">
               <tr>
                 <th className="w-10 px-4 py-3">
                   <input
