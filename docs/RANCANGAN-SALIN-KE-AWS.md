@@ -40,14 +40,14 @@ CT situs ◄──SSH (LAN, seperti biasa)── VM panel ──SSH lewat Tailsc
 ## 4. Koneksi ke AWS
 
 - Panel membuat kunci SSH ed25519 khusus (berkas izin 600, tidak pernah dikirim ke browser).
-- Public key diserahkan ke proyek AWS untuk dipasang dengan `restrict,command=...`, sehingga kunci itu **hanya** bisa menjalankan perintah di bagian 5.
-- Host key AWS diverifikasi: tampilkan fingerprint, admin menyetujui. Jangan memakai `StrictHostKeyChecking=no`.
+- Admin menempel public key itu di **panel AWS > Pengaturan > Salin dari panel rumah**. Kunci dipasang dengan `restrict,command=...`, sehingga **hanya** bisa menjalankan perintah di bagian 5.
+- Host key AWS diverifikasi: tampilkan fingerprint (ED25519), admin mencocokkannya dengan yang tertera di halaman Pengaturan panel AWS. Jangan memakai `StrictHostKeyChecking=no`.
 - Gunakan `BatchMode=yes`, `ConnectTimeout`, dan `ServerAliveInterval` supaya job tidak menggantung.
 - Halaman pengaturan (khusus admin): host AWS (IP Tailscale), user (bawaan `ubuntu`), *Buat kunci*, tampilkan public key, *Tes koneksi* (memanggil `status`).
 
 ## 5. Kontrak perintah di sisi AWS
 
-> **Status: sisi penerima belum dibuat.** Dikerjakan di proyek AWS. Selama belum ada, uji memakai tiruan di bagian 11.
+> **Status: sisi penerima sudah terpasang di server AWS** (`panel/terima.py` di proyek AWS). Tiruan di bagian 11 tetap bisa dipakai selama pengembangan.
 
 Bentuk panggilan: `ssh -i <kunci> <user>@<host-aws> <perintah> [<job>]`. Masukan lewat stdin. Keluaran **satu baris JSON** di stdout. Exit code bukan 0 bila gagal.
 
@@ -115,6 +115,10 @@ Perilaku yang dijamin penerima:
 - `mulai` dan `terapkan` ditolak bila `mode` = `aktif`.
 - `terapkan` membuat situs dan database bila belum ada, mengganti `DB_*` di `.env` agar menunjuk ke database AWS, menjalankan `npm ci` untuk Node, lalu mengetes situs.
 - Dengan `database.copy` = `false`, data database di AWS tidak disentuh.
+- `SIBUK` berlaku selama job sedang diproses atau baru aktif dalam 15 menit terakhir. Setelah itu `mulai` menggantikan job lama.
+- Bila nama database sudah dipakai situs lain di AWS, penerima memakai `<name>_<database>` dan menyesuaikan `.env`. User `root` atau yang bentrok diganti user khusus. Keduanya dilaporkan di `warnings`.
+- `terapkan` bisa sukses dengan `http_status` 500: salinan terpasang tetapi aplikasinya error. Tampilkan sebagai peringatan, bukan sukses penuh.
+- `terapkan` bisa lama (npm, import database). Jangan beri batas waktu pendek.
 
 ## 6. Tahapan di panel saat tombol ditekan
 
@@ -237,13 +241,3 @@ Untuk perintah tanpa masukan, tutup stdin proses tersebut.
 - Versi PHP tiap CT (`php -v`).
 - Ukuran tiap situs (`du -sh`). Disk AWS terbatas.
 - Situs dengan lebih dari satu database atau PostgreSQL belum dicakup.
-
-## 14. Status implementasi di panel
-
-Sisi panel sudah dikerjakan: pengaturan koneksi (Admin > Server AWS), dialog dan tombol di menu Website, job penyalin, unduh dump manual, audit, dan test dengan penerima tiruan (`test/fakeAws.ts`, `test/awscopy.test.ts`). Penerima di AWS dan pengujian dengan CT/AWS nyata belum ada. Catatan pemakaian dan perbedaan dari rancangan ada di `DEPLOY.md` bagian "Salin ke AWS". Ringkasnya:
-
-- Koneksi memakai `ssh2` (bukan proses `ssh`); host key disetujui admin.
-- Dump database lewat driver database panel (root socket di CT), bukan kredensial `.env`; `database.user/password` hanya bila admin mengisinya.
-- Aplikasi Python dan PostgreSQL belum didukung kontrak, dialog memberi peringatan.
-- Tahap berikutnya (bagian 12: jadwal otomatis dan "Tarik dari AWS") belum dikerjakan.
-

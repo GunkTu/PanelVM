@@ -199,8 +199,14 @@ export function AwsCopyDialog({
           {prev && prev.lastAt !== null && (
             <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
               Terakhir disalin: {formatTime(prev.lastAt)}
-              <Badge tone={prev.lastOk ? 'success' : 'error'}>
-                {prev.lastOk ? 'Sukses' : 'Gagal'}
+              <Badge
+                tone={prev.lastOk ? (prev.summary?.appError ? 'warning' : 'success') : 'error'}
+              >
+                {prev.lastOk
+                  ? prev.summary?.appError
+                    ? 'Terpasang, aplikasi error'
+                    : 'Sukses'
+                  : 'Gagal'}
               </Badge>
               {!prev.lastOk && prev.failedStep && (
                 <span>(gagal di langkah {STEP_LABEL[prev.failedStep] ?? prev.failedStep})</span>

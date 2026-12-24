@@ -57,12 +57,14 @@ const fakeCt = await startFakeSsh({
 let awsMode = 'standby';
 let awsFail: Record<string, string> = {};
 let awsSilent = false;
+let awsHttp = 200;
 const awsPhp = ['8.3', '8.5'];
 const awsDisk = 8e9;
 const aws: FakeAws = await startFakeAws({
   mode: () => awsMode,
   fail: () => awsFail,
   silent: () => awsSilent,
+  httpStatus: () => awsHttp,
   phpVersions: awsPhp,
   diskFree: awsDisk,
 });
@@ -147,6 +149,7 @@ beforeEach(() => {
   awsMode = 'standby';
   awsFail = {};
   awsSilent = false;
+  awsHttp = 200;
 });
 
 async function configureAws() {
@@ -501,6 +504,18 @@ describe('salin situs ke AWS', () => {
       name: 'toko_db',
       copy: false,
     });
+  });
+
+  it('terapkan sukses tetapi aplikasi di AWS error (HTTP 500): tampil sebagai peringatan, bukan sukses penuh', async () => {
+    awsHttp = 500;
+    const job = await copySite();
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toMatch(/\[PERINGATAN\].*HTTP 500/);
+    expect(job.log).toMatch(/Selesai dengan peringatan/);
+    const item = (await call(app, admin, 'GET', `/api/vms/${vmId}/aws-copy`))
+      .json()
+      .items.find((i: { id: string }) => i.id === siteId);
+    expect(item).toMatchObject({ lastOk: true, summary: { httpStatus: 500, appError: true } });
   });
 
   it('tanpa .env: kirim-env dilewati', async () => {

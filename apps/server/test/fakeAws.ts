@@ -18,6 +18,7 @@ export interface FakeAwsOptions {
   phpVersions?: string[];
   diskFree?: number;
   ssl?: () => boolean;
+  httpStatus?: () => number;
   /** Perintah yang dijawab gagal, mis. { 'kirim-db': 'DATA_RUSAK' }. */
   fail?: () => Record<string, string>;
   hostKey?: string;
@@ -88,7 +89,7 @@ export async function startFakeAws(opts: FakeAwsOptions = {}) {
                 return reply(
                   {
                     ok: true,
-                    http_status: 200,
+                    http_status: opts.httpStatus?.() ?? 200,
                     ssl: opts.ssl?.() ?? false,
                     port: 8001,
                     warnings: ['contoh peringatan dari AWS'],

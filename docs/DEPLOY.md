@@ -199,19 +199,20 @@ Jangan menjalankan `cloudflared service install` manual di VM yang sama; panel m
 
 ## Salin ke AWS (server cadangan)
 
-Tombol **Salin ke AWS** (menu Website, khusus admin) mengirim salinan sebuah situs (berkas, `.env`, database) ke server cadangan AWS sebelum server rumah dimatikan untuk perbaikan. Rancangan dan kontraknya ada di [RANCANGAN-SALIN-KE-AWS.md](RANCANGAN-SALIN-KE-AWS.md); skenario pemakaiannya di [SKENARIO-FAILOVER.md](SKENARIO-FAILOVER.md). **[belum diuji dengan penerima AWS dan CT nyata]**: seluruh alurnya diuji dengan penerima AWS dan CT tiruan (`test/awscopy.test.ts`).
+Tombol **Salin ke AWS** (menu Website, khusus admin) mengirim salinan sebuah situs (berkas, `.env`, database) ke server cadangan AWS sebelum server rumah dimatikan untuk perbaikan. Rancangan dan kontraknya ada di [RANCANGAN-SALIN-KE-AWS.md](RANCANGAN-SALIN-KE-AWS.md); skenario pemakaiannya di [SKENARIO-FAILOVER.md](SKENARIO-FAILOVER.md). **[belum diuji dengan penerima AWS dan CT nyata]**: seluruh alurnya diuji dengan penerima AWS dan CT tiruan (`test/awscopy.test.ts`); penerima aslinya sudah terpasang di AWS, tetapi belum dicoba bersama panel.
 
 **Prasyarat**
 
 1. VM panel dan server AWS ada di tailnet Tailscale yang sama (VM panel butuh Tailscale; CT **tidak**).
-2. Penerima di AWS terpasang (proyek terpisah). Kunci SSH panel di sana harus berawalan `restrict,command="..."` agar hanya bisa menjalankan perintah kontrak (`status`, `mulai`, `kirim-berkas`, `kirim-env`, `kirim-db`, `terapkan`, `batal`).
-3. Admin > **Server AWS**: isi IP Tailscale AWS, simpan (panel membuat kunci ed25519), pasang public key-nya di AWS, **pindai host key** dan cocokkan fingerprint dengan `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` di AWS, setujui, lalu **Tes koneksi**.
+2. Penerima di AWS terpasang (`panel/terima.py` di proyek AWS). Public key panel ditempel di panel AWS > Pengaturan > Salin dari panel rumah; panel AWS memasangnya dengan `restrict,command="..."` agar hanya bisa menjalankan perintah kontrak (`status`, `mulai`, `kirim-berkas`, `kirim-env`, `kirim-db`, `terapkan`, `batal`).
+3. Admin > **Server AWS**: isi IP Tailscale AWS, simpan (panel membuat kunci ed25519), pasang public key-nya di AWS, **pindai host key** dan cocokkan fingerprint (ED25519) dengan yang tertera di halaman Pengaturan panel AWS, setujui, lalu **Tes koneksi**.
 
 **Cara kerja**
 
 - Tombol ada di menu **Kelola** tiap situs (tab PHP) dan aplikasi Node.js. Dialog membaca situs di CT (hanya baca), menampilkan ukuran, peringatan, dan pilihan database (ikuti `.env`, pilih dari CT, siapkan di AWS tetapi isi data manual, atau tanpa database), lalu menjalankan job latar belakang: periksa AWS, baca situs, `mulai`, kirim berkas (tar.gz), `.env`, dump database (gzip), dan `terapkan`.
 - Data dialirkan CT, panel, lalu AWS tanpa disimpan di disk panel. Kegagalan di CT (tar atau dump gagal di tengah) diperiksa setelah aliran selesai dan membatalkan job (`batal`); `terapkan` tidak pernah dipanggil bila ada langkah yang gagal. Satu job per VM, jadi dua klik beruntun tidak membuat dua salinan.
 - Bila langkah database gagal, dialog menawarkan **Salin tanpa data database** dan **Unduh dump (.sql.gz)** (diimpor manual lewat menu Database di panel AWS).
+- `terapkan` bisa sukses dengan HTTP 500 (salinan terpasang, aplikasinya error): ditampilkan sebagai peringatan "Terpasang, aplikasi error", bukan sukses penuh. Bila nama database bentrok atau user `root` diganti, penerima melaporkannya lewat peringatan yang ikut tampil di log job. `terapkan` diberi batas waktu 2 jam karena bisa lama (npm, import database).
 - Mode AWS `aktif` (sedang melayani pengunjung) menolak salinan. Pengalihan DNS tidak dilakukan dari panel ini.
 
 **Catatan implementasi (berbeda dari rancangan, sengaja)**

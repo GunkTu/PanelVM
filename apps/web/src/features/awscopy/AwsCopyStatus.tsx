@@ -8,7 +8,13 @@ export function AwsCopyStatus({ state }: { state: CopyState | undefined }) {
   return (
     <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
       <span>Terakhir disalin ke AWS: {formatTime(state.lastAt)}</span>
-      <Badge tone={state.lastOk ? 'success' : 'error'}>{state.lastOk ? 'Sukses' : 'Gagal'}</Badge>
+      <Badge tone={state.lastOk ? (state.summary?.appError ? 'warning' : 'success') : 'error'}>
+        {state.lastOk
+          ? state.summary?.appError
+            ? 'Terpasang, aplikasi error'
+            : 'Sukses'
+          : 'Gagal'}
+      </Badge>
       {state.lastOk && state.summary?.ssl === false && (
         <Badge tone="warning">SSL belum terpasang di AWS</Badge>
       )}

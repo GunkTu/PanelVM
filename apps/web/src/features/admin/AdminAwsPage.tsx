@@ -208,11 +208,11 @@ export function AdminAwsPage() {
               <Card>
                 <h2 className="text-base font-semibold text-navy">2. Public key panel</h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Pasang baris ini di <code>~/.ssh/authorized_keys</code> user{' '}
-                  <code>{data.username}</code> di server AWS, dengan awalan{' '}
-                  <code>restrict,command=&quot;...&quot;</code> dari proyek AWS agar kunci ini hanya
-                  bisa menjalankan perintah penerima salinan. Kunci privat tidak pernah keluar dari
-                  server panel.
+                  Tempel baris ini di{' '}
+                  <strong>panel AWS &gt; Pengaturan &gt; Salin dari panel rumah</strong>. Panel AWS
+                  memasangnya dengan <code>restrict,command=&quot;...&quot;</code> sehingga kunci
+                  ini hanya bisa menjalankan perintah penerima salinan. Kunci privat tidak pernah
+                  keluar dari server panel.
                 </p>
                 <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs break-all whitespace-pre-wrap text-slate-100 select-all">
                   {data.publicKey}

@@ -42,6 +42,8 @@ export interface CopySummary {
   ssl: boolean | null;
   port: number | null;
   warnings: string[];
+  /** terapkan sukses tetapi aplikasi di AWS menjawab HTTP 5xx: terpasang, bukan sukses penuh. */
+  appError: boolean;
   fileBytes: number;
   dbBytes: number;
 }
@@ -182,6 +184,7 @@ export async function runCopy(
     ssl: null,
     port: null,
     warnings: [],
+    appError: false,
     fileBytes: 0,
     dbBytes: 0,
   };
@@ -321,7 +324,7 @@ export async function runCopy(
     // 7. Terapkan.
     step = 'terapkan';
     log(`[7/7] Menerapkan di AWS (mengganti salinan lama, membuat situs, tes)...\n`);
-    const applied = await runAws(aws, 'terapkan', { job, timeoutMs: 15 * 60_000 });
+    const applied = await runAws(aws, 'terapkan', { job, timeoutMs: 2 * 60 * 60_000 });
     jobId = null; // sudah diterapkan: tidak ada yang perlu dibatalkan
     summary.httpStatus = typeof applied.http_status === 'number' ? applied.http_status : null;
     summary.ssl = typeof applied.ssl === 'boolean' ? applied.ssl : null;
@@ -331,8 +334,14 @@ export async function runCopy(
       summary.warnings.push(t);
       log(`      Peringatan AWS: ${t}\n`);
     }
+    summary.appError = summary.httpStatus !== null && summary.httpStatus >= 500;
+    if (summary.appError) {
+      const w = `Salinan terpasang di AWS, tetapi aplikasinya menjawab HTTP ${summary.httpStatus} (error). Ini bukan sukses penuh: periksa log aplikasi dan isi .env di AWS.`;
+      summary.warnings.push(w);
+      log(`\n[PERINGATAN] ${w}\n`);
+    }
     log(
-      `\nSelesai. Tes lokal di AWS: HTTP ${summary.httpStatus ?? '?'}${summary.port ? `, port ${summary.port}` : ''}.\n`,
+      `\n${summary.appError ? 'Selesai dengan peringatan' : 'Selesai'}. Tes lokal di AWS: HTTP ${summary.httpStatus ?? '?'}${summary.port ? `, port ${summary.port}` : ''}.\n`,
     );
     if (summary.ssl === false)
       log(

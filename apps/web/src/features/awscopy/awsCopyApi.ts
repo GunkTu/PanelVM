@@ -9,6 +9,7 @@ export interface CopySummary {
   ssl: boolean | null;
   port: number | null;
   warnings: string[];
+  appError?: boolean;
   fileBytes: number;
   dbBytes: number;
 }
