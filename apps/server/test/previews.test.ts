@@ -69,6 +69,10 @@ async function createPreview(c: Client, vmId: string, body: Record<string, unkno
   return call(app, c, 'POST', `/api/vms/${vmId}/previews`, body);
 }
 
+/** Atur "Batas situs" akun langsung di DB (jalur admin lewat PATCH /api/users diuji di test batas preview). */
+const setMaxSites = (userId: string, n: number) =>
+  ctx.db.prepare('UPDATE users SET max_sites = ? WHERE id = ?').run(n, userId);
+
 async function approveHostKey(vmId: string) {
   const scan = await call(app, admin, 'POST', `/api/vms/${vmId}/host-key/scan`);
   const fingerprint = scan.json().fingerprint as string;
@@ -259,6 +263,8 @@ describe('pembuatan dan otorisasi', () => {
     expect(dup.statusCode).toBe(409);
     expect(dup.json().error).toBe('preview_exists');
 
+    // Bawaan "Batas situs" akun adalah 5 dan preview mengikutinya; di sini dipatok 3 untuk menguji batas bawah.
+    setMaxSites(userA.row.id, 3);
     const ids: string[] = [];
     for (const port of [closedPort, closedPort + 1]) {
       const r = await createPreview(a, vmA, { port });
@@ -268,7 +274,66 @@ describe('pembuatan dan otorisasi', () => {
     const over = await createPreview(a, vmA, { port: closedPort + 2 });
     expect(over.statusCode).toBe(409);
     expect(over.json().error).toBe('preview_limit');
+    expect(over.json().message).toMatch(/3 dari 3/);
     for (const id of ids) await call(app, a, 'DELETE', `/api/vms/${vmA}/previews/${id}`);
+    setMaxSites(userA.row.id, 5);
+  });
+
+  it('batas preview per VM mengikuti "Batas situs" pemilik: naik, turun sampai minimal 3, dan maksimal 100', async () => {
+    const list = async (c: Client = a) =>
+      (await call(app, c, 'GET', `/api/vms/${vmA}/previews`)).json() as {
+        maxPerVm: number;
+        items: PreviewDto[];
+      };
+    const patch = (maxSites: number) =>
+      call(app, admin, 'PATCH', `/api/users/${userA.row.id}`, { maxSites });
+    const baseline = (await list()).items.length;
+
+    // Bawaan akun: 5. Admin yang melihat VM itu juga mendapat angka milik pemiliknya.
+    expect((await list()).maxPerVm).toBe(5);
+    expect((await list(admin)).maxPerVm).toBe(5);
+
+    // Isi sampai batas 5, lalu naikkan lewat Kelola Pengguna: preview ke-6 langsung bisa dibuat.
+    const made: string[] = [];
+    for (let i = 0; made.length + baseline < 5; i++) {
+      const r = await createPreview(a, vmA, { port: closedPort + 10 + i });
+      expect(r.statusCode).toBe(201);
+      made.push((r.json() as PreviewDto).id);
+    }
+    const full = await createPreview(a, vmA, { port: closedPort + 40 });
+    expect(full.statusCode).toBe(409);
+    expect(full.json().message).toMatch(/5 dari 5/);
+
+    expect((await patch(7)).statusCode).toBe(200);
+    expect((await list()).maxPerVm).toBe(7);
+    const sixth = await createPreview(a, vmA, { port: closedPort + 40 });
+    expect(sixth.statusCode).toBe(201);
+    made.push((sixth.json() as PreviewDto).id);
+
+    // Diturunkan di bawah jumlah yang sudah ada: yang ada tetap hidup, tetapi tidak bisa menambah.
+    expect((await patch(1)).statusCode).toBe(200);
+    const floor = await list();
+    expect(floor.maxPerVm).toBe(3);
+    expect(floor.items.length).toBeGreaterThan(3);
+    expect((await createPreview(a, vmA, { port: closedPort + 41 })).json().error).toBe(
+      'preview_limit',
+    );
+
+    expect((await patch(1000)).statusCode).toBe(200);
+    expect((await list()).maxPerVm).toBe(100);
+
+    // Negatif lintas user: B tidak bisa melihat daftar preview VM milik A, tidak bisa menaikkan batas A,
+    // dan batas B sendiri tidak ikut berubah.
+    expect([403, 404]).toContain(
+      (await call(app, b, 'GET', `/api/vms/${vmA}/previews`)).statusCode,
+    );
+    expect(
+      (await call(app, b, 'PATCH', `/api/users/${userA.row.id}`, { maxSites: 50 })).statusCode,
+    ).toBe(403);
+    expect((await call(app, b, 'GET', `/api/vms/${vmB}/previews`)).json().maxPerVm).toBe(5);
+
+    for (const id of made) await call(app, a, 'DELETE', `/api/vms/${vmA}/previews/${id}`);
+    await patch(5);
   });
 
   it('perpanjang memajukan masa berlaku; audit tidak memuat alamat preview', async () => {
@@ -971,9 +1036,7 @@ describe('preview mengikuti masa sewa', () => {
     // sewa A tinggal ~2 hari: preview 24 jam masih muat, 168 jam dipotong ke akhir sewa
     await setBilling(vmA);
     const until = Date.now() + 2 * day;
-    ctx.db
-      .prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?')
-      .run(until, vmA);
+    ctx.db.prepare('UPDATE vm_billing SET paid_until = ? WHERE vm_id = ?').run(until, vmA);
 
     const r = await createPreview(a, vmA, { port: appPort, ttlHours: 168 });
     expect(r.statusCode).toBe(201);

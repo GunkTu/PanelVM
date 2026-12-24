@@ -65,6 +65,17 @@ const { app, ctx } = built;
 let admin: Client, owner: Client, other: Client;
 let vmId = '';
 let otherVmId = '';
+let ownerId = '';
+const setMaxSites = (userId: string, n: number) =>
+  ctx.db.prepare('UPDATE users SET max_sites = ? WHERE id = ?').run(n, userId);
+const siteCountOf = (userId: string) =>
+  (
+    ctx.db
+      .prepare(
+        'SELECT COUNT(*) AS c FROM sites s JOIN vm_access a ON a.vm_id = s.vm_id WHERE a.user_id = ?',
+      )
+      .get(userId) as { c: number }
+  ).c;
 const url = (p = '') => `/api/vms/${vmId}/autodeploy${p}`;
 const cmds = () => execLog.map((e) => e.command);
 const reset = () => {
@@ -75,6 +86,9 @@ const reset = () => {
 beforeAll(async () => {
   admin = await login(app, await seedUser(built, 'admin@contoh.com', 'admin'));
   const ownerU = await seedUser(built, 'pemilik@contoh.com');
+  ownerId = ownerU.row.id;
+  // Batas situs bawaan (5) akan terlampaui oleh rangkaian tes di bawah; tes kuota mengaturnya sendiri.
+  setMaxSites(ownerId, 100);
   owner = await login(app, ownerU);
   const otherU = await seedUser(built, 'lain@contoh.com');
   other = await login(app, otherU);
@@ -284,6 +298,57 @@ describe('rencana', () => {
         .statusCode,
     ).toBe(400);
     await call(app, owner, 'POST', url(`/${id}/discard`), {});
+  });
+});
+
+describe('batas situs per client', () => {
+  it('Laravel/statis ikut batas situs, Node/Python tidak, admin tidak dibatasi; batas dinaikkan membuka lagi', async () => {
+    reset();
+    const used = siteCountOf(ownerId);
+    setMaxSites(ownerId, used);
+    try {
+      const lar = await analyze('kuota-laravel', laravelSnap());
+      const body = { domain: 'kuota.contoh.com', createDb: false };
+      const plan = (await call(app, owner, 'POST', url(`/${lar.id}/plan`), body)).json();
+      expect(plan.plan.blockers.join(' ')).toMatch(
+        new RegExp(`Batas situs web akun Anda tercapai \\(${used} dari ${used}\\)`),
+      );
+
+      // Tombol Deploy ditolak di server walau browser memaksa; tidak ada job dan tidak ada situs baru.
+      const before = siteCountOf(ownerId);
+      const start = await call(app, owner, 'POST', url(`/${lar.id}/start`), body);
+      expect(start.statusCode).toBe(409);
+      expect(start.json().error).toBe('plan_blocked');
+      expect(start.json().message).toMatch(/Batas situs web/);
+      expect(siteCountOf(ownerId)).toBe(before);
+      expect(ctx.jobs.hasRunning(vmId)).toBe(false);
+
+      // Proyek Node/Python tidak membuat baris situs, jadi tidak terkena batas ini.
+      const node = await analyze('kuota-node', expressSnap());
+      const np = (await call(app, owner, 'POST', url(`/${node.id}/plan`), {})).json();
+      expect(np.plan.blockers.join(' ')).not.toMatch(/Batas situs/);
+
+      // Admin tidak dibatasi.
+      const adm = await analyze('kuota-admin', laravelSnap(), admin);
+      const ap = (
+        await call(app, admin, 'POST', url(`/${adm.id}/plan`), { domain: 'adm.contoh.com' })
+      ).json();
+      expect(ap.plan.blockers.join(' ')).not.toMatch(/Batas situs/);
+
+      // Admin menaikkan batas: blokir hilang.
+      setMaxSites(ownerId, used + 1);
+      const ok = (await call(app, owner, 'POST', url(`/${lar.id}/plan`), body)).json();
+      expect(ok.plan.blockers.join(' ')).not.toMatch(/Batas situs/);
+
+      for (const [c, id] of [
+        [owner, lar.id],
+        [owner, node.id],
+        [admin, adm.id],
+      ] as const)
+        await call(app, c, 'POST', url(`/${id}/discard`), {});
+    } finally {
+      setMaxSites(ownerId, 100);
+    }
   });
 });
 

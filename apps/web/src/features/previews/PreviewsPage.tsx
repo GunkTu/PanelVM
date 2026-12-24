@@ -21,6 +21,7 @@ import {
   Input,
   Modal,
   PageHeader,
+  QuotaMeter,
   Skeleton,
   useToast,
 } from '../../components';
@@ -245,13 +246,25 @@ export function PreviewsPage() {
           menyiapkan DNS wildcard-nya.
         </p>
       )}
+      {list.data?.enabled && (
+        <QuotaMeter
+          className="mb-4 max-w-sm"
+          label="Preview aktif di VM ini"
+          used={items.length}
+          max={list.data.maxPerVm}
+          hint='Batasnya mengikuti "Batas situs" akun pemilik VM (paling sedikit 3), diatur admin di Kelola Pengguna.'
+        />
+      )}
       {full && list.data && (
         <p
           role="status"
           className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900"
         >
-          Batas {list.data.maxPerVm} preview aktif per VM sudah tercapai. Cabut salah satu untuk
-          membuat yang baru.
+          Batas {list.data.maxPerVm} preview aktif per VM sudah tercapai ({items.length} dari{' '}
+          {list.data.maxPerVm}).{' '}
+          {isOwner
+            ? 'Cabut salah satu untuk membuat yang baru, atau minta admin menaikkan "Batas situs" akunmu.'
+            : 'Naikkan "Batas situs" pemilik VM ini di Kelola Pengguna bila perlu lebih banyak.'}
         </p>
       )}
       {!isOwner && (

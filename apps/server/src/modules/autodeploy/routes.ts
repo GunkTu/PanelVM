@@ -28,6 +28,7 @@ import { dbIdentifier, generateDbPassword, RESERVED_NAMES } from '../databases/v
 import { buildPlan, runSteps } from '../software/install.js';
 import { parseOsRelease } from '../software/status.js';
 import { DOC_ROOT_RE, DOMAIN_RE, siteRoot } from '../sites/nginx.js';
+import { siteLimitMessage, siteQuota, siteQuotaFull } from '../sites/quota.js';
 import { dbNameFromDomain, setEnvVars } from '../sites/envfile.js';
 import { stepOwner } from '../sites/deploy.js';
 import { WEB_SERVERS } from '../sites/webserver.js';
@@ -632,6 +633,13 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       blockers.push('Jenis proyek ini tidak memakai domain. Kosongkan kolom domain.');
     if (domain && domainTaken(vm, domain))
       blockers.push(`Domain ${domain} sudah dipakai situs atau proyek lain di VM ini.`);
+    // Jenis yang membuat baris situs (PHP, statis) ikut batas situs per client, sama seperti menu Situs Web.
+    // Proyek Node/Python tidak dihitung di batas itu (sama seperti tab Proyek lama).
+    const makesSite = a.family === 'php' || a.family === 'static' || a.family === 'node-static';
+    if (makesSite && actor(req).role === 'client') {
+      const q = siteQuota(db, actor(req).id);
+      if (siteQuotaFull(q)) blockers.push(siteLimitMessage(q));
+    }
     if (plan.needWebServerChoice && !plan.chosen.webServer)
       blockers.push(
         'VM punya Nginx dan Apache sekaligus. Pilih web server yang dipakai situs ini.',

@@ -10,6 +10,7 @@ export * from './Menu';
 export * from './Modal';
 export * from './PageHeader';
 export * from './ProgressBar';
+export * from './QuotaMeter';
 export * from './Skeleton';
 export * from './Table';
 export * from './Tabs';

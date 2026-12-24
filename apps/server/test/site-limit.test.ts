@@ -94,6 +94,16 @@ describe('batas situs web per client', () => {
     expect((await create(owner, 'c.contoh.com')).json().error).not.toBe('site_limit');
   });
 
+  it('daftar situs memberi client angka terpakai dan batasnya; admin null; user lain tidak bisa membaca', async () => {
+    const list = async (c: Client) => call(app, c, 'GET', `/api/vms/${vmId}/sites`);
+    const used = (ctx.db.prepare('SELECT COUNT(*) c FROM sites').get() as { c: number }).c;
+    const q = (await list(owner)).json().quota as { used: number; max: number };
+    expect(q).toEqual({ used, max: 3 });
+    expect((await list(admin)).json().quota).toBeNull();
+    // Negatif lintas user: bukan pemilik VM, jadi daftar (dan kuotanya) tidak terbuka.
+    expect([403, 404]).toContain((await list(other)).statusCode);
+  });
+
   it('batas 0 melarang membuat situs; admin tidak dibatasi', async () => {
     await call(app, admin, 'PATCH', `/api/users/${ownerId}`, { maxSites: 0 });
     expect((await create(owner, 'd.contoh.com')).json().error).toBe('site_limit');

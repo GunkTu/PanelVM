@@ -16,9 +16,9 @@ import { aliasError, MAX_PREVIEW_PASSWORD, MIN_PREVIEW_PASSWORD } from './access
 import {
   DEFAULT_TTL_HOURS,
   LIVE_WINDOW_MS,
-  MAX_PREVIEWS_PER_VM,
   MAX_TTL_HOURS,
   newSubdomain,
+  previewLimitFor,
   ADMIN_EXPIRY_DAYS,
   isPermanent,
   PERMANENT_EXPIRES_AT,
@@ -144,7 +144,8 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   app.get('/api/vms/:vmId/previews', { onRequest: requireActive }, async (req) => {
     const vm = access(req);
-    if (!previews.enabled) return { enabled: false, maxPerVm: MAX_PREVIEWS_PER_VM, items: [] };
+    const maxPerVm = previewLimitFor(db, vm.id);
+    if (!previews.enabled) return { enabled: false, maxPerVm, items: [] };
     const rows = db
       .prepare(
         'SELECT * FROM previews WHERE vm_id = ? AND expires_at > ? AND purpose IS NULL ORDER BY created_at DESC',
@@ -153,7 +154,7 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
     const rentalUntil = previewDeadline(db, vm.id);
     return {
       enabled: true,
-      maxPerVm: MAX_PREVIEWS_PER_VM,
+      maxPerVm,
       maxTtlHours: MAX_TTL_HOURS,
       // Batas akhir preview menurut masa sewa pemilik VM (null = tidak dibatasi).
       rentalUntil: rentalUntil,
@@ -198,11 +199,12 @@ export function previewRoutes(app: FastifyInstance, ctx: Ctx): void {
           'Port itu sudah punya preview aktif. Gunakan link yang ada, atau cabut dulu bila ingin membuat yang baru.',
         );
       }
-      if (active.length >= MAX_PREVIEWS_PER_VM) {
+      const maxPerVm = previewLimitFor(db, vm.id);
+      if (active.length >= maxPerVm) {
         throw new AppError(
           409,
           'preview_limit',
-          `Batas ${MAX_PREVIEWS_PER_VM} preview aktif per VM sudah tercapai. Cabut salah satu lalu coba lagi.`,
+          `Batas preview aktif per VM sudah tercapai (${active.length} dari ${maxPerVm}). Cabut salah satu lalu coba lagi, atau minta admin menaikkan "Batas situs" akun Anda (jumlah preview mengikutinya).`,
         );
       }
       const subdomain = body.alias ? `pv-${body.alias}` : newSubdomain();

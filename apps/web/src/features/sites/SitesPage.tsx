@@ -27,6 +27,7 @@ import {
   JobLog,
   Modal,
   PageHeader,
+  QuotaMeter,
   Skeleton,
   useToast,
 } from '../../components';
@@ -110,7 +111,8 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const sites = useQuery({
     queryKey: ['sites', vmId],
     retry: false,
-    queryFn: () => api<{ items: Site[] }>(`${base}/sites`),
+    queryFn: () =>
+      api<{ items: Site[]; quota?: { used: number; max: number } | null }>(`${base}/sites`),
   });
   const options = useQuery({
     queryKey: ['site-options', vmId],
@@ -441,6 +443,16 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
               Tambah situs
             </Button>
           }
+        />
+      )}
+
+      {sites.data?.quota && (
+        <QuotaMeter
+          className="mt-4 max-w-sm"
+          label="Situs web di akun ini"
+          used={sites.data.quota.used}
+          max={sites.data.quota.max}
+          hint="Dihitung dari semua VM milikmu. Minta admin menaikkan batasnya bila sudah penuh."
         />
       )}
 

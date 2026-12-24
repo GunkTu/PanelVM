@@ -9,6 +9,7 @@ import {
   Input,
   JobLog,
   ProgressBar,
+  QuotaMeter,
   SectionTitle,
   Skeleton,
   useToast,
@@ -64,6 +65,13 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
     queryKey: ['autodeploy-list', vmId],
     queryFn: () => api<{ items: SessionListItem[] }>(`/api/vms/${vmId}/autodeploy`),
   });
+  // Kuota situs web akun (hanya untuk client). Kunci sama dengan halaman Situs Web, jadi ikut segar setelah deploy.
+  const sites = useQuery({
+    queryKey: ['sites', vmId],
+    retry: false,
+    queryFn: () => api<{ quota?: { used: number; max: number } | null }>(`/api/vms/${vmId}/sites`),
+  });
+  const quota = sites.data?.quota ?? null;
   const open = (list.data?.items ?? []).filter((s) => s.status !== 'done' && s.status !== 'failed');
   const discard = useMutation({
     mutationFn: (id: string) =>
@@ -127,6 +135,16 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
             </p>
           </div>
         </div>
+
+        {quota && (
+          <QuotaMeter
+            className="mt-4 max-w-sm"
+            label="Situs web di akun ini"
+            used={quota.used}
+            max={quota.max}
+            hint="Situs PHP dan statis dihitung; proyek Node.js dan Python tidak. Minta admin menaikkan batas bila penuh."
+          />
+        )}
 
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <Input

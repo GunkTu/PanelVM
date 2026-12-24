@@ -12,7 +12,23 @@ export const PREVIEW_EXTRA_PORTS: readonly number[] = [80];
 export const isPreviewPort = (p: number): boolean =>
   Number.isInteger(p) &&
   ((p >= PREVIEW_MIN_PORT && p <= PREVIEW_MAX_PORT) || PREVIEW_EXTRA_PORTS.includes(p));
-export const MAX_PREVIEWS_PER_VM = 3;
+/** Batas preview aktif per VM paling sedikit ini, walau "Batas situs" pemiliknya lebih kecil. */
+export const MIN_PREVIEWS_PER_VM = 3;
+/** Batas atas mutlak, supaya batas situs yang sangat besar tidak membuka ratusan link publik di satu VM. */
+export const MAX_PREVIEWS_HARD_CAP = 100;
+
+/**
+ * Batas preview aktif per VM. Mengikuti "Batas situs" milik pemilik VM (Kelola Pengguna): admin menaikkan angka itu
+ * dan jumlah preview ikut naik. Paling sedikit 3 dan paling banyak 100; VM tanpa pemilik memakai 3.
+ */
+export function previewLimitFor(db: Ctx['db'], vmId: string): number {
+  const row = db
+    .prepare(
+      'SELECT u.max_sites AS m FROM vm_access a JOIN users u ON u.id = a.user_id WHERE a.vm_id = ?',
+    )
+    .get(vmId) as { m: number } | undefined;
+  return Math.min(MAX_PREVIEWS_HARD_CAP, Math.max(MIN_PREVIEWS_PER_VM, row?.m ?? 0));
+}
 export const DEFAULT_TTL_HOURS = 24;
 export const MAX_TTL_HOURS = 168;
 /** Preview permanen (hanya bisa diatur admin) memakai tanggal jauh di masa depan: 9999-12-31. */

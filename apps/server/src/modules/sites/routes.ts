@@ -30,6 +30,7 @@ import {
 } from './deploy.js';
 import { inDir } from '../../ssh/shell.js';
 import { APACHE_MODULES } from './apache.js';
+import { siteLimitMessage, siteQuota, siteQuotaFull } from './quota.js';
 import {
   defaultDocRootRel,
   DOC_ROOT_RE,
@@ -197,11 +198,15 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
   }
 
   app.get('/api/vms/:vmId/sites', { onRequest: requireActive }, async (req) => {
-    const { vm } = access(req);
+    const { vm, userId } = access(req);
     const rows = db
       .prepare('SELECT * FROM sites WHERE vm_id = ? ORDER BY domain')
       .all(vm.id) as SiteRow[];
-    return { items: rows.map(toPublic) };
+    // Kuota hanya untuk client (admin tidak dibatasi), supaya UI bisa menampilkan "terpakai dari batas".
+    return {
+      items: rows.map(toPublic),
+      quota: actor(req).role === 'client' ? siteQuota(db, userId) : null,
+    };
   });
 
   /** Prasyarat untuk membuat situs: web server (Nginx atau Apache) dan versi PHP yang terpasang. */
@@ -239,22 +244,8 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
     const { vm, userId } = access(req);
     // Batas jumlah situs per client (admin tidak dibatasi). Dihitung dari semua VM milik client itu.
     if (actor(req).role === 'client') {
-      const lim = db.prepare('SELECT max_sites AS m FROM users WHERE id = ?').get(userId) as
-        { m: number } | undefined;
-      const used = (
-        db
-          .prepare(
-            'SELECT COUNT(*) AS c FROM sites s JOIN vm_access a ON a.vm_id = s.vm_id WHERE a.user_id = ?',
-          )
-          .get(userId) as { c: number }
-      ).c;
-      if (lim && used >= lim.m) {
-        throw new AppError(
-          403,
-          'site_limit',
-          `Batas situs web akun Anda tercapai (${used} dari ${lim.m}). Hapus situs yang tidak dipakai, atau minta admin menaikkan batasnya.`,
-        );
-      }
+      const q = siteQuota(db, userId);
+      if (siteQuotaFull(q)) throw new AppError(403, 'site_limit', siteLimitMessage(q));
     }
     const b = z
       .object({

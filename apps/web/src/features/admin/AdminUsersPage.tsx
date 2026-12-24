@@ -352,7 +352,7 @@ export function AdminUsersPage() {
             type="number"
             min={0}
             max={1000}
-            hint={`Saat ini terpakai ${limitFor?.siteCount ?? 0}. Isi 0 untuk melarang membuat situs baru (situs yang sudah ada tetap jalan). Maksimal 1000.`}
+            hint={`Saat ini terpakai ${limitFor?.siteCount ?? 0}. Isi 0 untuk melarang membuat situs baru (situs yang sudah ada tetap jalan). Maksimal 1000. Angka ini juga menjadi batas Preview Web aktif per VM milik akun ini (paling sedikit 3, paling banyak 100).`}
             value={limitValue}
             onChange={(e) => setLimitValue(e.target.value)}
           />
