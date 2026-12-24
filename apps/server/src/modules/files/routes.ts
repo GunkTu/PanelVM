@@ -28,8 +28,10 @@ import {
   isInside,
   joinRemote,
   remotePath,
+  TRASH_ROOT,
 } from './paths.js';
 import { modeString, Sftp, sftpError, typeOfMode } from './sftp.js';
+import * as trash from './trash.js';
 
 const MAX_EDIT_BYTES = 1024 * 1024;
 const MAX_LIST = 5000;
@@ -88,6 +90,16 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
   const withSftp = <T>(vm: VmRow, fn: (s: Sftp, lease: Lease) => Promise<T>): Promise<T> =>
     withVm(ctx, vm, async (lease) => fn(new Sftp(await lease.sftp()), lease));
 
+  /** Penjalan perintah untuk modul sampah: kode keluar dikembalikan apa adanya. */
+  const runner =
+    (vm: VmRow, lease: Lease): trash.Run =>
+    (argv, o) =>
+      execRemote(lease.client, argv, {
+        ...privOpts(vm),
+        timeoutMs: o?.timeoutMs ?? 60_000,
+        stdin: o?.stdin,
+      });
+
   const runOk = async (vm: VmRow, lease: Lease, argv: string[], timeoutMs = 60_000) => {
     const r = await execRemote(lease.client, argv, { ...privOpts(vm), timeoutMs });
     if (r.code !== 0) {
@@ -145,7 +157,13 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
         (a, b) =>
           Number(b.type === 'dir') - Number(a.type === 'dir') || a.name.localeCompare(b.name),
       );
-      return { path, truncated: list.length > MAX_LIST, maxUploadBytes: maxBytes, items };
+      return {
+        path,
+        truncated: list.length > MAX_LIST,
+        maxUploadBytes: maxBytes,
+        trashRetentionDays: ctx.env.TRASH_RETENTION_DAYS,
+        items,
+      };
     });
   });
 
@@ -390,10 +408,33 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
     return { ok: true };
   });
 
+  // Hapus: bawaannya memindah ke Tempat Sampah di VM (bisa dipulihkan). `permanent` menghapus selamanya;
+  // item yang sudah berada di dalam sampah juga langsung dihapus permanen (tidak ada sampah di dalam sampah).
+  const deleteBody = z.object({ path: remotePath, permanent: z.boolean().default(false) });
+  const retentionDays = ctx.env.TRASH_RETENTION_DAYS;
+
   app.post('/api/vms/:vmId/files/delete', { onRequest: requireActive }, async (req) => {
     const { vm, userId } = access(req);
-    const { path } = pathQuery.parse(req.body);
+    const { path, permanent } = deleteBody.parse(req.body);
     assertNotProtected(path);
+
+    if (!permanent && !isInside(TRASH_ROOT, path)) {
+      const by = actor(req).role === 'admin' ? 'admin' : 'client';
+      const { moved, purged } = await withVm(ctx, vm, async (lease) => {
+        const run = runner(vm, lease);
+        const moved = await trash.moveToTrash(run, {
+          path,
+          by,
+          now: Date.now(),
+          maxCrossDeviceBytes: ctx.env.TRASH_MAX_CROSS_DEVICE_MB * 1024 * 1024,
+        });
+        return { moved, purged: await trash.purgeExpired(run, retentionDays) };
+      });
+      rec(req, vm, userId, 'trash', path, { kind: moved.kind, id: moved.id, size: moved.size });
+      if (purged.length) rec(req, vm, userId, 'trash-purge', 'otomatis', { count: purged.length });
+      return { ok: true, trashed: true, id: moved.id };
+    }
+
     const kind = await withVm(ctx, vm, async (lease) => {
       const s = new Sftp(await lease.sftp());
       const st = await s.lstat(path);
@@ -404,9 +445,67 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
       await s.unlink(path);
       return 'file';
     });
-    rec(req, vm, userId, 'delete', path, { kind });
-    return { ok: true };
+    rec(req, vm, userId, 'delete', path, { kind, permanent: true });
+    return { ok: true, trashed: false };
   });
+
+  app.get('/api/vms/:vmId/files/trash', { onRequest: requireActive }, async (req) => {
+    const { vm, userId } = access(req);
+    const { items, purged } = await withVm(ctx, vm, async (lease) => {
+      const run = runner(vm, lease);
+      const purged = await trash.purgeExpired(run, retentionDays);
+      return { items: await trash.listTrash(run), purged };
+    });
+    if (purged.length) rec(req, vm, userId, 'trash-purge', 'otomatis', { count: purged.length });
+    return {
+      items: items.map((i) => ({ ...i, expiresAt: i.deletedAt + retentionDays * 86_400_000 })),
+      retentionDays,
+    };
+  });
+
+  app.post(
+    '/api/vms/:vmId/files/trash/restore',
+    { config: rateLimit(60), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const b = z
+        .object({ id: trash.trashId, onConflict: z.enum(['fail', 'rename']).default('fail') })
+        .parse(req.body);
+      const r = await withVm(ctx, vm, (lease) =>
+        trash.restoreItem(runner(vm, lease), b.id, b.onConflict),
+      );
+      rec(req, vm, userId, 'trash-restore', r.path, { id: b.id, kind: r.kind, renamed: r.renamed });
+      return { ok: true, path: r.path, renamed: r.renamed };
+    },
+  );
+
+  app.post(
+    '/api/vms/:vmId/files/trash/purge',
+    { config: rateLimit(60), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const { id } = z.object({ id: trash.trashId }).parse(req.body);
+      const meta = await withVm(ctx, vm, (lease) => trash.purgeItem(runner(vm, lease), id));
+      rec(req, vm, userId, 'trash-purge', meta?.originalPath ?? id, { id, kind: meta?.kind });
+      return { ok: true };
+    },
+  );
+
+  app.post(
+    '/api/vms/:vmId/files/trash/empty',
+    { config: rateLimit(10), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const count = await withVm(ctx, vm, async (lease) => {
+        const run = runner(vm, lease);
+        const n = (await trash.listTrash(run)).length;
+        await trash.emptyTrash(run);
+        return n;
+      });
+      rec(req, vm, userId, 'trash-empty', TRASH_ROOT, { count });
+      return { ok: true, count };
+    },
+  );
 
   app.post('/api/vms/:vmId/files/chmod', { onRequest: requireActive }, async (req) => {
     const { vm, userId } = access(req);

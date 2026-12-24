@@ -11,14 +11,21 @@ import {
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info';
 
+/** Tombol di dalam toast, mis. "Urungkan" setelah memindah file ke Tempat Sampah. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
+  action?: ToastAction;
 }
 
 interface ToastApi {
-  show: (kind: ToastKind, message: string) => void;
+  show: (kind: ToastKind, message: string, action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastApi | null>(null);
@@ -52,6 +59,8 @@ const HEADINGS: Record<ToastKind, string> = {
 
 /** Sukses/info hilang otomatis. Error dan peringatan tetap sampai ditutup. */
 const AUTO_DISMISS_MS = 5000;
+/** Toast dengan tombol aksi diberi waktu lebih lama supaya sempat diklik. */
+const AUTO_DISMISS_ACTION_MS = 12000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -60,10 +69,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = useCallback((id: number) => setItems((l) => l.filter((t) => t.id !== id)), []);
 
   const show = useCallback(
-    (kind: ToastKind, message: string) => {
+    (kind: ToastKind, message: string, action?: ToastAction) => {
       const id = nextId.current++;
-      setItems((l) => [...l, { id, kind, message }]);
-      if (kind === 'success' || kind === 'info') setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
+      setItems((l) => [...l, { id, kind, message, action }]);
+      if (kind === 'success' || kind === 'info')
+        setTimeout(() => dismiss(id), action ? AUTO_DISMISS_ACTION_MS : AUTO_DISMISS_MS);
     },
     [dismiss],
   );
@@ -86,6 +96,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <span className="max-h-60 min-w-0 flex-1 overflow-y-auto">
               <b className="block">{HEADINGS[t.kind]}</b>
               <span className="mt-0.5 block break-words whitespace-pre-line">{t.message}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    dismiss(t.id);
+                    t.action?.onClick();
+                  }}
+                  className="mt-1.5 mr-3 inline-flex items-center text-xs font-semibold underline hover:opacity-80"
+                >
+                  {t.action.label}
+                </button>
+              )}
               {t.kind === 'error' && (
                 <button
                   type="button"

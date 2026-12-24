@@ -82,6 +82,18 @@ export interface FileEntry {
   gid: number;
 }
 
+/** Item di Tempat Sampah File Manager (per VM). */
+export interface TrashItem {
+  id: string;
+  name: string;
+  originalPath: string;
+  kind: 'file' | 'dir' | 'link' | 'other';
+  size: number | null;
+  deletedAt: number;
+  expiresAt: number;
+  by: 'admin' | 'client';
+}
+
 export interface Job {
   id: string;
   kind: string;

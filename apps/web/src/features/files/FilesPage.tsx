@@ -43,7 +43,6 @@ import {
   Badge,
   Button,
   ButtonAnchor,
-  ConfirmDialog,
   DropdownMenu,
   IconButton,
   Input,
@@ -60,6 +59,8 @@ import { uploadRaw } from '../../lib/upload';
 import { useVmId } from '../layout/useVmId';
 import { ContextMenu, type MenuItem } from './ContextMenu';
 import { ConflictDialog } from './ConflictDialog';
+import { DeleteDialog } from './DeleteDialog';
+import { TrashDialog } from './TrashDialog';
 import { ExtractDialog, ImagePreview, OperationLog, UploadUrlDialog } from './FileDialogs';
 import { FileEditor } from './FileEditor';
 import { EDIT_LIMIT_BYTES, kindOf } from './fileTypes';
@@ -76,6 +77,7 @@ interface Listing {
   path: string;
   truncated: boolean;
   maxUploadBytes?: number;
+  trashRetentionDays?: number;
   items: FileEntry[];
 }
 
@@ -111,6 +113,7 @@ type Dialog =
   | { kind: 'rename'; entry: FileEntry }
   | { kind: 'chmod'; entry: FileEntry }
   | { kind: 'delete'; names: string[] }
+  | { kind: 'trash' }
   | { kind: 'archive'; names: string[] }
   | { kind: 'extract'; name: string }
   | { kind: 'binary'; entry: FileEntry }
@@ -341,24 +344,54 @@ export function FilesPage() {
     onError: (e: Error) => toast.show('error', e.message),
   });
 
+  // Urungkan setelah memindah ke sampah: pulihkan semua id yang baru dibuat (nama bentrok dijelaskan server).
+  const undoTrash = async (ids: string[]) => {
+    try {
+      for (const id of ids) await api(`${base}/trash/restore`, { method: 'POST', body: { id } });
+      toast.show(
+        'success',
+        ids.length === 1 ? 'Item dipulihkan.' : `${ids.length} item dipulihkan.`,
+      );
+    } catch (e) {
+      toast.show(
+        'error',
+        `${(e as Error).message}\nBuka tombol Sampah untuk melanjutkan pemulihan.`,
+      );
+    }
+    await refresh();
+  };
+
   const removeMany = useMutation({
-    mutationFn: async (names: string[]) => {
+    mutationFn: async ({ names, permanent }: { names: string[]; permanent: boolean }) => {
+      const ids: string[] = [];
       let done = 0;
       for (const n of names) {
         try {
-          await api(`${base}/delete`, { method: 'POST', body: { path: joinPath(path, n) } });
+          const r = await api<{ id?: string }>(`${base}/delete`, {
+            method: 'POST',
+            body: { path: joinPath(path, n), permanent },
+          });
           done += 1;
+          if (r.id) ids.push(r.id);
         } catch (e) {
           throw new Error(
-            `${(e as Error).message}${done > 0 ? ` ${done} item sebelumnya sudah dihapus.` : ''}`,
+            `${(e as Error).message}${done > 0 ? ` ${done} item sebelumnya sudah ${permanent ? 'dihapus' : 'dipindahkan ke Tempat Sampah'}.` : ''}`,
             { cause: e },
           );
         }
       }
-      return done;
+      return { done, ids, permanent };
     },
-    onSuccess: async (n) => {
-      toast.show('success', `${n} item dihapus.`);
+    onSuccess: async ({ done, ids, permanent }, { names }) => {
+      if (permanent || ids.length === 0) toast.show('success', `${done} item dihapus permanen.`);
+      else
+        toast.show(
+          'success',
+          done === 1
+            ? `"${names[0]}" dipindahkan ke Tempat Sampah.`
+            : `${done} item dipindahkan ke Tempat Sampah.`,
+          { label: 'Urungkan', onClick: () => void undoTrash(ids) },
+        );
       setSelected(new Set());
       closeDialog();
       await refresh();
@@ -994,6 +1027,14 @@ export function FilesPage() {
           >
             Tempel{clip ? ` (${clip.names.length})` : ''}
           </Button>
+          <Button
+            variant="ghost"
+            icon={<Trash2 />}
+            onClick={() => setDialog({ kind: 'trash' })}
+            title="Lihat item yang dihapus dan pulihkan"
+          >
+            Sampah
+          </Button>
           <SearchInput
             className="ml-auto max-w-56 sm:max-w-64 [&_input]:h-10"
             label="Cari di folder ini"
@@ -1485,35 +1526,22 @@ export function FilesPage() {
         />
       </Modal>
 
-      <ConfirmDialog
-        open={dialog?.kind === 'delete'}
-        title={
-          dialog?.kind === 'delete' && dialog.names.length > 1
-            ? `Hapus ${dialog.names.length} item`
-            : `Hapus ${dialog?.kind === 'delete' ? dialog.names[0] : ''}`
-        }
-        message={
-          dialog?.kind === 'delete'
-            ? dialog.names.length > 1
-              ? `${dialog.names.length} item yang dipilih (termasuk isi folder) akan dihapus permanen dari VM dan tidak bisa dikembalikan.`
-              : byName(dialog.names[0]!)?.type === 'dir'
-                ? 'Folder beserta seluruh isinya akan dihapus permanen dari VM.'
-                : 'File akan dihapus permanen dari VM.'
-            : ''
-        }
-        requireText={
-          dialog?.kind === 'delete'
-            ? dialog.names.length > 1
-              ? 'hapus'
-              : byName(dialog.names[0]!)?.type === 'dir'
-                ? dialog.names[0]
-                : undefined
-            : undefined
-        }
-        confirmLabel="Hapus"
+      <DeleteDialog
+        names={dialog?.kind === 'delete' ? dialog.names : null}
+        firstIsDir={dialog?.kind === 'delete' && byName(dialog.names[0]!)?.type === 'dir'}
+        retentionDays={list.data?.trashRetentionDays ?? 30}
         loading={removeMany.isPending}
-        onConfirm={() => dialog?.kind === 'delete' && removeMany.mutate(dialog.names)}
+        onConfirm={(permanent) =>
+          dialog?.kind === 'delete' && removeMany.mutate({ names: dialog.names, permanent })
+        }
         onCancel={closeDialog}
+      />
+
+      <TrashDialog
+        vmId={vmId}
+        open={dialog?.kind === 'trash'}
+        onClose={closeDialog}
+        onChanged={() => void refresh()}
       />
 
       <ExtractDialog

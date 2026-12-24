@@ -82,6 +82,10 @@ const schema = z.object({
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(10240).default(512),
   /** Batas ukuran satu file yang diunggah lewat File Manager (MB); di-stream ke VM, tidak ditampung di memori. */
   MAX_FILE_UPLOAD_MB: z.coerce.number().int().min(1).max(51200).default(10240),
+  /** Lama item di Tempat Sampah file manager sebelum dihapus otomatis (hari). */
+  TRASH_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Batas ukuran satu item yang dipindah ke sampah bila sampah berada di disk lain daripada item itu (MB). */
+  TRASH_MAX_CROSS_DEVICE_MB: z.coerce.number().int().min(1).max(102400).default(1024),
   /** Batas ukuran arsip yang diunduh langsung oleh VM saat deploy dari URL (MB). */
   MAX_URL_DEPLOY_MB: z.coerce.number().int().min(1).max(20480).default(2048),
   /**

@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (vmAvailable)
-    await call(app, f.admin, 'POST', `/api/vms/${f.vmId}/files/delete`, { path: root });
+    await call(app, f.admin, 'POST', `/api/vms/${f.vmId}/files/delete`, { path: root, permanent: true });
   await app.close();
 });
 

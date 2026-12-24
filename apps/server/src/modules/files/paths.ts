@@ -18,7 +18,11 @@ export const remotePath = z
  * Direktori sistem tingkat atas. Client memang root di VM-nya, tapi menghapus/memindah/chmod rekursif
  * direktori ini hampir pasti salah klik, jadi diblokir untuk mencegah kebingungan.
  */
+/** Tempat sampah panel di tiap VM (lihat trash.ts). Tidak boleh dihapus/dipindah dari file manager; kosongkan lewat menu Sampah. */
+export const TRASH_ROOT = '/var/lib/panelvm-trash';
+
 const PROTECTED = new Set([
+  TRASH_ROOT,
   '/',
   '/bin',
   '/boot',
@@ -41,6 +45,7 @@ const PROTECTED = new Set([
   '/tmp',
   '/usr',
   '/var',
+  '/var/lib', // memuat Tempat Sampah panel
 ]);
 
 export const isProtectedPath = (p: string): boolean => PROTECTED.has(p);
@@ -81,11 +86,20 @@ export const isInside = (parent: string, child: string): boolean =>
  * Folder tidak punya ekstensi. File tersembunyi (".env") dianggap tanpa ekstensi.
  */
 export function copyName(name: string, n: number, isDir: boolean): string {
+  return suffixName(name, 'salinan', n, isDir);
+}
+
+/** Nama untuk item yang dipulihkan dari sampah saat nama aslinya sudah dipakai: "laporan (dipulihkan).txt". */
+export function restoredName(name: string, n: number, isDir: boolean): string {
+  return suffixName(name, 'dipulihkan', n, isDir);
+}
+
+function suffixName(name: string, label: string, n: number, isDir: boolean): string {
   const dot = isDir ? -1 : name.lastIndexOf('.');
   const hasExt = dot > 0 && dot < name.length - 1;
   const stem = hasExt ? name.slice(0, dot) : name;
   const ext = hasExt ? name.slice(dot) : '';
-  return `${stem} (salinan${n > 1 ? ` ${n}` : ''})${ext}`;
+  return `${stem} (${label}${n > 1 ? ` ${n}` : ''})${ext}`;
 }
 
 const TAR_RE = /\.(tar\.gz|tgz|tar\.bz2|tbz2|tar\.xz|txz|tar)$/i;
