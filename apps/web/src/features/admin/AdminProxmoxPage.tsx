@@ -194,7 +194,7 @@ function AddConnection({ open, onClose }: { open: boolean; onClose: () => void }
             Ambil sertifikat
           </Button>
           {urls.length > 0 && !urlsValid && (
-            <p role="alert" className="mt-1 text-sm text-error">
+            <p role="alert" className="mt-1 text-sm text-error-fg">
               Alamat harus berbentuk https://host:8006 (maksimal 5, tanpa path).
             </p>
           )}
@@ -286,7 +286,7 @@ function TestPanel({ result }: { result: TestResult }) {
         {inventory.nodes.map((n) => (
           <div key={n.node} className="rounded-xl border border-slate-200 p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-navy">{n.node}</span>
+              <span className="font-semibold text-ink">{n.node}</span>
               <Badge tone={n.online ? 'success' : 'error'} dot>
                 {n.online ? 'Online' : 'Offline'}
               </Badge>
@@ -363,7 +363,7 @@ function TestPanel({ result }: { result: TestResult }) {
               {p.unknown ? (
                 <CircleHelp aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
               ) : p.missing.length ? (
-                <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-error" />
+                <XCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-error-fg" />
               ) : (
                 <CheckCircle2
                   aria-hidden="true"
@@ -374,7 +374,7 @@ function TestPanel({ result }: { result: TestResult }) {
                 <code>{p.path}</code> <span className="text-slate-500">({p.purpose})</span>
                 {p.unknown && <span className="text-slate-500"> tidak bisa diperiksa</span>}
                 {p.missing.length > 0 && (
-                  <span className="text-error"> kurang: {p.missing.join(', ')}</span>
+                  <span className="text-error-fg"> kurang: {p.missing.join(', ')}</span>
                 )}
               </span>
             </li>
@@ -445,7 +445,7 @@ export function AdminProxmoxPage() {
               header: 'Nama',
               render: (c) => (
                 <div>
-                  <p className="font-medium text-navy">{c.name}</p>
+                  <p className="font-medium text-ink">{c.name}</p>
                   <p className="text-xs text-slate-500">
                     {c.endpoints.length} alamat · pool {c.pool}
                   </p>
@@ -477,7 +477,7 @@ export function AdminProxmoxPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="!text-error"
+                    className="!text-error-fg"
                     onClick={() => setRemoving(c)}
                   >
                     Hapus catatan

@@ -174,7 +174,7 @@ export function RemotePage() {
           <Card>
             {s.state === 'not_installed' && (
               <>
-                <h2 className="text-lg font-semibold text-navy">Pasang Tailscale</h2>
+                <h2 className="text-lg font-semibold text-ink">Pasang Tailscale</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Tailscale dipasang dari repositori resmi. Butuh <code>curl</code> (menu Aplikasi,
                   Alat dasar). Di CT (container) tanpa TUN, Tailscale otomatis berjalan dalam mode
@@ -199,7 +199,7 @@ export function RemotePage() {
               <>
                 {s.state === 'running' && (
                   <>
-                    <h2 className="text-lg font-semibold text-navy">VM tersambung ke Tailscale</h2>
+                    <h2 className="text-lg font-semibold text-ink">VM tersambung ke Tailscale</h2>
                     <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
                       <div>
                         <dt className="text-slate-500">Alamat IP Tailscale</dt>
@@ -230,7 +230,7 @@ export function RemotePage() {
                       )}
                     </dl>
                     {ip4 && (
-                      <div className="mt-4 rounded-xl bg-slate-900 p-3 text-xs text-slate-100">
+                      <div className="palette-light mt-4 rounded-xl bg-slate-900 p-3 text-xs text-slate-100">
                         <p className="mb-1 text-slate-400">
                           Dari laptop yang tersambung ke Tailscale yang sama:
                         </p>
@@ -272,7 +272,7 @@ export function RemotePage() {
                       </Button>
                       <Button
                         variant="ghost"
-                        className="!text-error"
+                        className="!text-error-fg"
                         onClick={() => setConfirm('logout')}
                       >
                         Keluar dari akun
@@ -283,7 +283,7 @@ export function RemotePage() {
 
                 {s.state === 'needs_login' && (
                   <>
-                    <h2 className="text-lg font-semibold text-navy">Selesaikan login Tailscale</h2>
+                    <h2 className="text-lg font-semibold text-ink">Selesaikan login Tailscale</h2>
                     <p className="mt-1 text-sm text-slate-600">
                       Buka tautan ini di browser dan masuk dengan akun Tailscale Anda. Halaman ini
                       berubah sendiri begitu login selesai.
@@ -308,7 +308,7 @@ export function RemotePage() {
 
                 {['stopped', 'daemon_off', 'starting', 'unknown'].includes(s.state) && (
                   <>
-                    <h2 className="text-lg font-semibold text-navy">
+                    <h2 className="text-lg font-semibold text-ink">
                       {s.state === 'daemon_off'
                         ? 'Layanan Tailscale belum berjalan'
                         : 'Hubungkan ke Tailscale'}
@@ -330,7 +330,7 @@ export function RemotePage() {
                           bisa mengecek lewat Terminal: <code>systemctl status tailscaled</code>.
                         </p>
                         {s.reason && (
-                          <pre className="mt-2 overflow-x-auto rounded-lg bg-white/70 p-2 text-xs whitespace-pre-wrap">
+                          <pre className="mt-2 overflow-x-auto rounded-lg bg-surface/70 p-2 text-xs whitespace-pre-wrap">
                             {s.reason}
                           </pre>
                         )}
@@ -370,7 +370,7 @@ export function RemotePage() {
 
           <div className="flex flex-col gap-4">
             <Card>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
                 <KeyRound aria-hidden="true" className="h-4 w-4" /> Cara memakai
               </h2>
               <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-slate-700">
@@ -380,7 +380,7 @@ export function RemotePage() {
               </ol>
             </Card>
             <Card>
-              <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
                 <ShieldCheck aria-hidden="true" className="h-4 w-4" /> Terisolasi ke VM ini
               </h2>
               <p className="mt-2 text-sm text-slate-700">

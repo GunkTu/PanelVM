@@ -82,13 +82,13 @@ function Kpi({
       <p className="flex items-center gap-2 text-xs font-medium text-slate-500">
         <span
           aria-hidden="true"
-          className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-navy"
+          className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-ink"
         >
           {icon}
         </span>
         {label}
       </p>
-      <p className="mt-2 text-2xl font-semibold text-navy">{value}</p>
+      <p className="mt-2 text-2xl font-semibold text-ink">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
     </div>
   );
@@ -162,7 +162,7 @@ function LogPanel({ vmId, domain, laravel }: { vmId: string; domain: string; lar
           </Button>
         </div>
         {log.error && (
-          <p role="alert" className="mt-3 text-sm text-error">
+          <p role="alert" className="mt-3 text-sm text-error-fg">
             {log.error.message}
           </p>
         )}
@@ -173,7 +173,7 @@ function LogPanel({ vmId, domain, laravel }: { vmId: string; domain: string; lar
           </p>
         )}
         {log.data && !log.data.missing && (
-          <pre className="mt-3 max-h-96 overflow-auto rounded-xl bg-slate-900 p-3 text-xs leading-5 whitespace-pre-wrap text-slate-100">
+          <pre className="palette-light mt-3 max-h-96 overflow-auto rounded-xl bg-slate-900 p-3 text-xs leading-5 whitespace-pre-wrap text-slate-100">
             {log.data.log ||
               (applied ? 'Tidak ada baris yang cocok dengan penyaring.' : 'Log masih kosong.')}
           </pre>
@@ -343,7 +343,7 @@ export function WebStatsPage() {
             <button
               type="button"
               onClick={() => setSelected(null)}
-              className={`rounded-full border px-3.5 py-1.5 text-sm transition-colors ${selected === null ? 'border-navy bg-navy text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-navy'}`}
+              className={`rounded-full border px-3.5 py-1.5 text-sm transition-colors ${selected === null ? 'border-navy bg-navy text-white' : 'border-slate-200 bg-surface text-slate-700 hover:border-navy'}`}
             >
               Semua domain
             </button>
@@ -352,7 +352,7 @@ export function WebStatsPage() {
                 key={d.domain}
                 type="button"
                 onClick={() => setSelected(d.domain)}
-                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors ${selected === d.domain ? 'border-navy bg-navy text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-navy'}`}
+                className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm transition-colors ${selected === d.domain ? 'border-navy bg-navy text-white' : 'border-slate-200 bg-surface text-slate-700 hover:border-navy'}`}
               >
                 {d.domain}
                 <span
@@ -436,7 +436,7 @@ export function WebStatsPage() {
 
           <div className="mt-6 grid gap-4 lg:grid-cols-2">
             <div className="card p-4">
-              <h3 className="mb-2 text-sm font-semibold text-navy">
+              <h3 className="mb-2 text-sm font-semibold text-ink">
                 Tampilan dan permintaan per jam
               </h3>
               <TimeChart
@@ -446,12 +446,17 @@ export function WebStatsPage() {
                 emptyText={empty}
                 series={[
                   { key: 'requests', label: 'Permintaan', color: '#94a3b8' },
-                  { key: 'views', label: 'Tampilan halaman', color: '#0B1F4B', area: true },
+                  {
+                    key: 'views',
+                    label: 'Tampilan halaman',
+                    color: 'var(--chart-ink)',
+                    area: true,
+                  },
                 ]}
               />
             </div>
             <div className="card p-4">
-              <h3 className="mb-2 text-sm font-semibold text-navy">Kunjungan unik per jam</h3>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Kunjungan unik per jam</h3>
               <TimeChart
                 label="Grafik kunjungan unik"
                 points={series}
@@ -461,7 +466,7 @@ export function WebStatsPage() {
               />
             </div>
             <div className="card p-4">
-              <h3 className="mb-2 text-sm font-semibold text-navy">Kode status respons</h3>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Kode status respons</h3>
               <TimeChart
                 label="Grafik kode status"
                 points={series}
@@ -476,7 +481,7 @@ export function WebStatsPage() {
               />
             </div>
             <div className="card p-4">
-              <h3 className="mb-2 text-sm font-semibold text-navy">Bandwidth keluar per jam</h3>
+              <h3 className="mb-2 text-sm font-semibold text-ink">Bandwidth keluar per jam</h3>
               <TimeChart
                 label="Grafik bandwidth"
                 points={series}
@@ -500,7 +505,7 @@ export function WebStatsPage() {
                     render: (d) => (
                       <button
                         type="button"
-                        className="font-medium text-navy hover:underline"
+                        className="font-medium text-ink hover:underline"
                         onClick={() => setSelected(d.domain)}
                       >
                         {d.domain}

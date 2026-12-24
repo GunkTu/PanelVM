@@ -27,12 +27,12 @@ function Stat({
   return (
     <div className="rounded-xl border border-slate-200 p-4">
       <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">
-        <span aria-hidden="true" className="text-navy">
+        <span aria-hidden="true" className="text-ink">
           {icon}
         </span>
         {label}
       </p>
-      <p className="mt-1.5 text-lg font-semibold text-navy">{children}</p>
+      <p className="mt-1.5 text-lg font-semibold text-ink">{children}</p>
       {hint && <p className="mt-0.5 text-sm text-slate-500">{hint}</p>}
     </div>
   );
@@ -42,8 +42,8 @@ function VmBilling({ vmName, b }: { vmName: string; b: BillingView & { payments:
   return (
     <section className="card p-5">
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Server aria-hidden="true" className="h-5 w-5 text-navy" />
-        <h2 className="text-base font-semibold text-navy">{vmName}</h2>
+        <Server aria-hidden="true" className="h-5 w-5 text-ink" />
+        <h2 className="text-base font-semibold text-ink">{vmName}</h2>
         <Badge tone={statusTone[b.status]} dot>
           {statusLabel[b.status]}
         </Badge>
@@ -82,7 +82,7 @@ function VmBilling({ vmName, b }: { vmName: string; b: BillingView & { payments:
         {b.previewUntil !== null && ` (berhenti ${formatDate(b.previewUntil)})`}.
       </p>
 
-      <h3 className="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
+      <h3 className="mt-5 mb-2 flex items-center gap-2 text-sm font-semibold text-ink">
         <Receipt aria-hidden="true" className="h-4 w-4" />
         Riwayat paket dan pembayaran
       </h3>
@@ -139,7 +139,7 @@ export function BillingPage() {
             <VmBilling key={i.vmId} vmName={i.vmName} b={i} />
           ) : (
             <section key={i.vmId} className="card p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-navy">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
                 <Server aria-hidden="true" className="h-5 w-5" />
                 {i.vmName}
               </h2>

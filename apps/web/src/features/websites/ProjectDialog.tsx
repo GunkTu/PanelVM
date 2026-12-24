@@ -66,7 +66,7 @@ function Section({
 }) {
   return (
     <section className="rounded-xl border border-slate-200 p-4">
-      <h3 className="text-sm font-semibold text-navy">{title}</h3>
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
       <div className="mt-3 flex flex-col gap-3">{children}</div>
     </section>
@@ -365,7 +365,7 @@ export function ProjectDialog({
                 onClick={() => pick(p.id, info)}
                 className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
                   fw === p.id
-                    ? 'border-navy bg-navy/5 font-semibold text-navy'
+                    ? 'border-navy bg-navy/5 font-semibold text-ink'
                     : 'border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
@@ -811,7 +811,7 @@ export function ProjectDialog({
           )}
         </Section>
 
-        <section className="rounded-xl bg-slate-900 p-4 text-xs text-slate-100">
+        <section className="palette-light rounded-xl bg-slate-900 p-4 text-xs text-slate-100">
           <h3 className="mb-2 text-sm font-semibold text-white">Ringkasan yang akan dijalankan</h3>
           <ol className="list-decimal space-y-1 pl-5 font-mono">
             <li>

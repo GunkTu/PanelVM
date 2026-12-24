@@ -30,7 +30,7 @@ export function Tabs<K extends string>({
           role="tab"
           aria-selected={value === t.key}
           onClick={() => onChange(t.key)}
-          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all ${value === t.key ? 'bg-white text-navy shadow-(--shadow-card)' : 'text-slate-600 hover:text-navy'}`}
+          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all ${value === t.key ? 'bg-surface text-ink shadow-(--shadow-card)' : 'text-slate-600 hover:text-ink'}`}
         >
           {t.label}
         </button>

@@ -164,20 +164,20 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
           >
             <span
               aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-navy"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-ink"
             >
               <Icon className="h-5 w-5" />
             </span>
             <div className="min-w-0 flex-1 basis-64">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="truncate font-semibold text-navy">{t.name}</span>
+                <span className="truncate font-semibold text-ink">{t.name}</span>
                 <Badge tone={stateTone(t.state)}>{stateLabel(t.state)}</Badge>
                 {t.domain ? (
                   <a
                     href={`http://${t.domain}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-info hover:underline"
+                    className="inline-flex items-center gap-1 text-xs text-info-fg hover:underline"
                   >
                     {t.domain}
                     <ExternalLink aria-hidden="true" className="h-3 w-3" />

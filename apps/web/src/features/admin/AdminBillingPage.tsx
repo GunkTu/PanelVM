@@ -315,7 +315,7 @@ function ApplyDialog({
                     : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
                 }`}
               >
-                <span className="block text-sm font-semibold text-navy">{o.title}</span>
+                <span className="block text-sm font-semibold text-ink">{o.title}</span>
                 <span className="block text-xs text-slate-500">{o.sub}</span>
               </button>
             ))}
@@ -571,7 +571,7 @@ function HistoryDialog({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="!text-error"
+                  className="!text-error-fg"
                   onClick={() => setVoiding(p)}
                 >
                   Batalkan
@@ -730,7 +730,7 @@ function ProfilesDialog({ profiles, onClose }: { profiles: Profile[]; onClose: (
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="!text-error"
+                    className="!text-error-fg"
                     onClick={() => setDeleting(p)}
                   >
                     Hapus

@@ -97,7 +97,7 @@ export function VmListPage() {
                     {label[vm.status]}
                   </Badge>
                 </div>
-                <p className="mt-4 truncate text-lg font-semibold text-navy">{vm.name}</p>
+                <p className="mt-4 truncate text-lg font-semibold text-ink">{vm.name}</p>
                 <p className="mt-0.5 truncate font-mono text-xs text-slate-500">
                   {vm.sshUser}@{vm.host}:{vm.sshPort}
                 </p>
@@ -112,7 +112,7 @@ export function VmListPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-4 flex items-center gap-1 text-sm font-semibold text-navy">
+                <p className="mt-4 flex items-center gap-1 text-sm font-semibold text-ink">
                   Buka VM
                   <ArrowRight
                     aria-hidden="true"

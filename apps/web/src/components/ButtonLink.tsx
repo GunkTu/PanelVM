@@ -1,10 +1,10 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { buttonClasses } from './Button';
+import { buttonClasses, type Size, type Variant } from './Button';
 
 type Look = {
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
-  size?: 'sm' | 'md';
+  variant?: Variant;
+  size?: Size;
   icon?: ReactNode;
 };
 
@@ -18,9 +18,9 @@ export function ButtonLink({
   ...rest
 }: LinkProps & Look) {
   return (
-    <Link className={buttonClasses(variant, size, `gap-1.5 ${className}`)} {...rest}>
+    <Link className={buttonClasses(variant, size, `${className}`)} {...rest}>
       {icon && (
-        <span aria-hidden="true" className="inline-flex">
+        <span aria-hidden="true" className="inline-flex [&>svg]:h-4 [&>svg]:w-4">
           {icon}
         </span>
       )}
@@ -39,9 +39,9 @@ export function ButtonAnchor({
   ...rest
 }: AnchorHTMLAttributes<HTMLAnchorElement> & Look) {
   return (
-    <a className={buttonClasses(variant, size, `gap-1.5 ${className}`)} {...rest}>
+    <a className={buttonClasses(variant, size, `${className}`)} {...rest}>
       {icon && (
-        <span aria-hidden="true" className="inline-flex">
+        <span aria-hidden="true" className="inline-flex [&>svg]:h-4 [&>svg]:w-4">
           {icon}
         </span>
       )}

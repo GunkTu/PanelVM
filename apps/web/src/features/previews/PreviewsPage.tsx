@@ -263,7 +263,7 @@ export function PreviewsPage() {
           <div key={p.id} className="card p-5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="truncate font-semibold text-navy">{p.label || `Port ${p.port}`}</p>
+                <p className="truncate font-semibold text-ink">{p.label || `Port ${p.port}`}</p>
                 <p className="text-xs text-slate-500">
                   Port {p.port} di VM{p.hostHeader ? ` · Host ${p.hostHeader}` : ''}
                 </p>
@@ -292,7 +292,7 @@ export function PreviewsPage() {
                 href={p.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-w-0 flex-1 truncate font-mono text-xs text-info hover:underline"
+                className="min-w-0 flex-1 truncate font-mono text-xs text-info-fg hover:underline"
                 title={p.url}
               >
                 {p.url}
@@ -321,7 +321,7 @@ export function PreviewsPage() {
                 href={p.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-navy hover:bg-slate-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-ink hover:bg-slate-50"
               >
                 <ExternalLink aria-hidden="true" className="h-4 w-4" />
                 Buka
@@ -363,7 +363,7 @@ export function PreviewsPage() {
               <Button
                 size="sm"
                 variant="ghost"
-                className="!text-error"
+                className="!text-error-fg"
                 icon={<Trash2 className="h-4 w-4" />}
                 onClick={() => setDialog({ kind: 'revoke', preview: p })}
               >
@@ -438,7 +438,7 @@ export function PreviewsPage() {
               https://pv-{form.alias || '<acak>'}.{list.data?.baseDomain ?? 'domain-anda'}
             </p>
             {!aliasOk && (
-              <p role="alert" className="mt-1 text-sm text-error">
+              <p role="alert" className="mt-1 text-sm text-error-fg">
                 Alias 3-30 karakter, hanya huruf kecil, angka, dan tanda hubung (tidak di
                 awal/akhir, tidak dobel).
               </p>

@@ -182,7 +182,12 @@ export function AdminAnnouncementsPage() {
                 >
                   {a.active ? 'Nonaktifkan' : 'Aktifkan'}
                 </Button>
-                <Button variant="ghost" size="sm" className="!text-error" onClick={() => setDel(a)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="!text-error-fg"
+                  onClick={() => setDel(a)}
+                >
                   Hapus
                 </Button>
               </div>
@@ -270,7 +275,7 @@ export function AdminAnnouncementsPage() {
           <div>
             <p className="mb-1.5 text-sm font-medium text-slate-700">Pratinjau</p>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-              <h2 className="mb-1 text-base font-semibold text-navy">
+              <h2 className="mb-1 text-base font-semibold text-ink">
                 {form.title || 'Judul pengumuman'}
               </h2>
               <RichText text={form.body || 'Isi pengumuman tampil di sini.'} />

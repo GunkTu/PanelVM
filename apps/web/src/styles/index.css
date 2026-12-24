@@ -1,22 +1,40 @@
 @import '@fontsource-variable/inter';
 @import 'tailwindcss';
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Design tokens (CLAUDE.md bagian 8): navy primer, kuning aksen. Teks kuning TIDAK dipakai di atas latar putih;
- * kuning hanya sebagai latar tombol/indikator dengan teks biru tua (kontras 8,9:1).
+ * kuning hanya sebagai latar tombol/indikator dengan teks biru tua (kontras > 8:1).
+ *
+ * Mode malam: kelas `dark` di <html> (diatur lib/theme.ts). Token semantik (surface, ink, canvas, focus, *-fg)
+ * dan skala warna Tailwind (slate, red, amber, green, blue, ...) ditimpa di blok `.dark` di bawah, jadi kelas
+ * seperti text-slate-500 atau bg-red-50 otomatis ikut berubah tanpa varian dark: di tiap berkas.
+ * Area yang selalu gelap (sidebar, header, blok konsol) memakai kelas `palette-light` agar skala slate-nya
+ * tidak ikut terbalik.
  */
 @theme {
-  --color-navy: #0b1f4b;
-  --color-navy-dark: #071536;
-  --color-navy-light: #163376;
+  --color-navy: #101f3a;
+  --color-navy-dark: #0a1528;
+  --color-navy-light: #1b3258;
   --color-white: #ffffff;
-  --color-yellow: #f5b700;
-  --color-yellow-dark: #d9a000;
-  --color-canvas: #f4f6fa;
-  --color-success: #15803d;
-  --color-error: #b91c1c;
+  --color-yellow: #f4bd20;
+  --color-yellow-dark: #d9a410;
+  --color-canvas: #f4f6f8;
+  --color-surface: #ffffff;
+  --color-ink: #101f3a;
+  --color-focus: #101f3a;
+  --color-chrome: #101f3a;
+  --color-chrome-dark: #0a1528;
+  --color-success: #147748;
+  --color-error: #b3262d;
+  --color-error-dark: #8f1d23;
   --color-warning: #a16207;
   --color-info: #1d4ed8;
+  --color-success-fg: #147748;
+  --color-error-fg: #b3262d;
+  --color-warning-fg: #a16207;
+  --color-info-fg: #1d4ed8;
 
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -69,6 +87,117 @@
   }
 }
 
+/* Skala slate bawaan Tailwind: dipulihkan di area yang selalu gelap (lihat atas). */
+.palette-light {
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
+  --color-white: #ffffff;
+  --color-focus: #f4bd20;
+}
+
+/* Skala slate mode malam; .palette-restore memulihkannya di dalam area palette-light (mis. popup di header). */
+.dark,
+.dark .palette-restore {
+  --color-slate-50: #172238;
+  --color-slate-100: #1d2a45;
+  --color-slate-200: #28365a;
+  --color-slate-300: #3a4a6c;
+  --color-slate-400: #7c8aa8;
+  --color-slate-500: #98a6c0;
+  --color-slate-600: #adbad2;
+  --color-slate-700: #c5cfe2;
+  --color-slate-800: #dbe2ef;
+  --color-slate-900: #eef2f9;
+  --color-slate-950: #f8fafc;
+}
+
+.palette-restore {
+  --color-focus: #101f3a;
+}
+.dark .palette-restore {
+  --color-focus: #8fb0ff;
+}
+
+/* Mode malam: latar biru-arang lembut (bukan hitam pekat) supaya tidak menyilaukan dan tetap terbaca. */
+.dark {
+  color-scheme: dark;
+  --color-canvas: #0a101d;
+  --color-surface: #121b2e;
+  --color-ink: #e8edf8;
+  --color-focus: #8fb0ff;
+  --color-navy: #2d4d91;
+  --color-navy-light: #3a62ae;
+  --color-chrome: #0d1830;
+  --color-chrome-dark: #070d1b;
+  --color-success-fg: #4ade80;
+  --color-error-fg: #f87171;
+  --color-warning-fg: #fbbf24;
+  --color-info-fg: #8fb0ff;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-lift: 0 6px 16px -4px rgb(0 0 0 / 0.55), 0 2px 4px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 24px 48px -12px rgb(0 0 0 / 0.7);
+
+  --color-red-50: #2d151a;
+  --color-red-100: #3d1b21;
+  --color-red-200: #5e252d;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fca5a5;
+  --color-red-900: #fecaca;
+  --color-amber-50: #2b2111;
+  --color-amber-100: #3b2c13;
+  --color-amber-200: #5a4519;
+  --color-amber-300: #7c5e1f;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #fcd34d;
+  --color-amber-800: #fde68a;
+  --color-amber-900: #fef3c7;
+  --color-amber-950: #fffbeb;
+  --color-green-50: #10291d;
+  --color-green-200: #1f5a3c;
+  --color-green-600: #4ade80;
+  --color-green-700: #4ade80;
+  --color-green-800: #86efac;
+  --color-green-900: #bbf7d0;
+  --color-blue-50: #13213f;
+  --color-blue-200: #29487f;
+  --color-blue-600: #6ea0ff;
+  --color-blue-800: #bfd4ff;
+  --color-blue-900: #dbe6ff;
+  --color-blue-950: #eff4ff;
+  --color-sky-50: #0f2533;
+  --color-sky-200: #1f4a63;
+  --color-sky-600: #38bdf8;
+  --color-sky-900: #bae6fd;
+  --color-violet-50: #21183c;
+  --color-violet-600: #a78bfa;
+  --color-emerald-50: #10291f;
+  --color-emerald-600: #34d399;
+
+  /* Variabel untuk SVG (grafik, gauge): warna elemen yang harus mengikuti tema. */
+  --chart-grid: #28365a;
+  --chart-text: #98a6c0;
+  --chart-axis: #4a5b80;
+  --chart-ink: #8fb0ff;
+  --chart-surface: #121b2e;
+}
+:root {
+  --chart-grid: #e2e8f0;
+  --chart-text: #64748b;
+  --chart-axis: #94a3b8;
+  --chart-ink: #101f3a;
+  --chart-surface: #ffffff;
+}
+
 /* Latar halaman masuk: dua cahaya yang melayang pelan (hanya transform). */
 @keyframes auth-drift-a {
   0%,
@@ -97,7 +226,7 @@
 
 /* Kartu standar: dipakai komponen Card dan markup halaman. */
 @utility card {
-  @apply rounded-(--radius-card) border border-slate-200/80 bg-white shadow-(--shadow-card);
+  @apply rounded-(--radius-card) border border-slate-200/80 bg-surface shadow-(--shadow-card);
 }
 
 html {
@@ -107,6 +236,7 @@ html {
 
 body {
   @apply bg-canvas font-sans text-slate-800 antialiased;
+  transition: background-color 0.2s ease;
 }
 
 h1,
@@ -120,7 +250,7 @@ h3 {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-yellow);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
   border-radius: 0.375rem;
 }
@@ -129,7 +259,7 @@ h3 {
 input:not([type='checkbox']):not([type='radio']):not([type='file']),
 select,
 textarea {
-  @apply rounded-lg border border-slate-300 bg-white text-sm text-slate-900 shadow-xs transition-colors;
+  @apply rounded-lg border border-slate-300 bg-surface text-sm text-slate-900 shadow-xs transition-colors;
 }
 input:not([type='checkbox']):not([type='radio']):not([type='file']):hover,
 select:hover,
@@ -139,11 +269,11 @@ textarea:hover {
 input:not([type='checkbox']):not([type='radio']):not([type='file']):focus,
 select:focus,
 textarea:focus {
-  @apply border-navy ring-4 ring-navy/10 outline-none;
+  @apply border-focus ring-4 ring-focus/15 outline-none;
 }
 input[type='checkbox'],
 input[type='radio'] {
-  accent-color: var(--color-navy);
+  accent-color: var(--color-focus);
   width: 1rem;
   height: 1rem;
 }
@@ -154,7 +284,7 @@ input[type='file'] {
 /* Scrollbar tipis dan halus. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgb(148 163 184 / 0.6) transparent;
+  scrollbar-color: color-mix(in oklab, var(--color-slate-400) 60%, transparent) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {

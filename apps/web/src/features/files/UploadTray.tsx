@@ -41,7 +41,7 @@ export function UploadTray({
   return (
     <section
       aria-label="Unggahan"
-      className="fixed right-4 bottom-4 z-40 w-[calc(100vw-2rem)] max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-(--shadow-pop) animate-pop-in"
+      className="fixed right-4 bottom-4 z-40 w-[calc(100vw-2rem)] max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-surface shadow-(--shadow-pop) animate-pop-in"
     >
       <header className="flex items-center gap-2 bg-navy px-4 py-3 text-white">
         {active.length > 0 ? (
@@ -113,17 +113,20 @@ export function UploadTray({
                       type="button"
                       aria-label={`Batalkan unggahan ${u.name}`}
                       title="Batalkan"
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-error"
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-error-fg"
                       onClick={() => onCancel(u.id)}
                     >
                       <X aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   )}
                   {u.status === 'done' && (
-                    <CheckCircle2 aria-label="Selesai" className="h-4 w-4 shrink-0 text-success" />
+                    <CheckCircle2
+                      aria-label="Selesai"
+                      className="h-4 w-4 shrink-0 text-success-fg"
+                    />
                   )}
                   {u.status === 'error' && (
-                    <CircleAlert aria-label="Gagal" className="h-4 w-4 shrink-0 text-error" />
+                    <CircleAlert aria-label="Gagal" className="h-4 w-4 shrink-0 text-error-fg" />
                   )}
                 </div>
                 {u.status === 'uploading' && (
@@ -156,7 +159,7 @@ export function UploadTray({
                 {u.status === 'cancelled' && (
                   <p className="mt-0.5 text-xs text-slate-500">Dibatalkan</p>
                 )}
-                {u.status === 'error' && <p className="mt-0.5 text-xs text-error">{u.error}</p>}
+                {u.status === 'error' && <p className="mt-0.5 text-xs text-error-fg">{u.error}</p>}
               </li>
             );
           })}

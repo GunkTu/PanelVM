@@ -466,7 +466,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <li>Composer belum terpasang (diperlukan untuk Laravel).</li>
               )}
             </ul>
-            <Link className="mt-1 inline-block text-info underline" to={`/vms/${vmId}/software`}>
+            <Link className="mt-1 inline-block text-info-fg underline" to={`/vms/${vmId}/software`}>
               Pasang dari menu Aplikasi
             </Link>
           </div>
@@ -535,13 +535,13 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           >
             <span
               aria-hidden="true"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-navy"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-navy/5 text-ink"
             >
               <Globe className="h-5 w-5" />
             </span>
             <div className="min-w-0 flex-1 basis-64">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="truncate font-semibold text-navy">{s.domain}</span>
+                <span className="truncate font-semibold text-ink">{s.domain}</span>
                 <Badge tone="info">{kindLabel[s.kind]}</Badge>
                 {s.phpVersion && <Badge tone="neutral">PHP {s.phpVersion}</Badge>}
                 <Badge tone="neutral">{serverLabel[s.webServer]}</Badge>
@@ -659,7 +659,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 <option value="nginx">Nginx</option>
                 <option value="apache">Apache</option>
               </select>
-              <p className="mt-1 text-sm text-warning">
+              <p className="mt-1 text-sm text-warning-fg">
                 VM ini punya Nginx dan Apache sekaligus (dipasang di luar panel). Pilih yang
                 melayani situs ini; hanya satu yang bisa memakai port 80.
               </p>
@@ -689,7 +689,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 ))}
               </select>
               {options.data?.phpVersions.length === 0 && (
-                <p className="mt-1 text-sm text-warning">
+                <p className="mt-1 text-sm text-warning-fg">
                   Belum ada PHP terpasang. Pasang dulu lewat menu Aplikasi.
                 </p>
               )}
@@ -884,12 +884,12 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           ))}
         </select>
         {RISKY_ARTISAN.has(artisan) && (
-          <p className="mt-2 text-sm text-warning">
+          <p className="mt-2 text-sm text-warning-fg">
             Perintah ini mengubah data atau kunci aplikasi. Pastikan Anda paham dampaknya.
           </p>
         )}
         {artisanOut && (
-          <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-[#0a0f1e] p-4 font-mono text-xs text-slate-200">{`[kode keluar ${artisanOut.code}]\n${artisanOut.output}`}</pre>
+          <pre className="palette-light mt-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-xl bg-[#0a0f1e] p-4 font-mono text-xs text-slate-200">{`[kode keluar ${artisanOut.code}]\n${artisanOut.output}`}</pre>
         )}
       </Modal>
 
@@ -987,7 +987,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
           </fieldset>
         )}
         {dirs.data && dirs.data.entries.every((e) => !e.hasIndex) && (
-          <p className="mt-3 text-sm text-warning">
+          <p className="mt-3 text-sm text-warning-fg">
             Belum ada file index di folder mana pun. Deploy kode dulu; setelah itu folder yang
             berisi index akan terdeteksi otomatis.
           </p>

@@ -249,7 +249,7 @@ export function OperationLog({ vmId }: { vmId: string }) {
   return (
     <div className="card mt-4 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-navy">Log aktivitas file</h2>
+        <h2 className="text-base font-semibold text-ink">Log aktivitas file</h2>
         <Button
           variant="ghost"
           size="sm"
@@ -261,7 +261,7 @@ export function OperationLog({ vmId }: { vmId: string }) {
         </Button>
       </div>
       {log.error && (
-        <p role="alert" className="mt-2 text-sm text-error">
+        <p role="alert" className="mt-2 text-sm text-error-fg">
           {log.error.message}
         </p>
       )}

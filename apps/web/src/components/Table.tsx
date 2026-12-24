@@ -28,7 +28,7 @@ export function Table<T>({ columns, rows, rowKey, loading, emptyMessage, error }
     );
   }
   return (
-    <div className="overflow-x-auto rounded-(--radius-card) border border-slate-200/80 bg-white shadow-(--shadow-card)">
+    <div className="overflow-x-auto rounded-(--radius-card) border border-slate-200/80 bg-surface shadow-(--shadow-card)">
       <table className="w-full text-left text-sm">
         <thead className="border-b border-slate-200 bg-slate-50/80 text-xs tracking-wide text-slate-500 uppercase">
           <tr>

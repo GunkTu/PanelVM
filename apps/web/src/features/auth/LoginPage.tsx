@@ -65,7 +65,7 @@ export function LoginPage() {
             onClick={() => setShow((v) => !v)}
             aria-label={show ? 'Sembunyikan password' : 'Tampilkan password'}
             aria-pressed={show}
-            className="absolute top-[1.875rem] right-1.5 flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-navy"
+            className="absolute top-[1.875rem] right-1.5 flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink"
           >
             {show ? (
               <EyeOff aria-hidden="true" className="h-4 w-4" />

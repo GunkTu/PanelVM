@@ -50,7 +50,7 @@ export function TemplateHints({ hints }: { hints: TemplateHint[] }) {
               <p className="mt-1 rounded-lg bg-amber-100 p-2 text-amber-950">{h.blocked}</p>
             ) : (
               <>
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-slate-900 p-2 text-xs text-slate-100">
+                <pre className="palette-light mt-1 overflow-x-auto rounded-lg bg-slate-900 p-2 text-xs text-slate-100">
                   {h.commands.join('\n')}
                 </pre>
                 <Button

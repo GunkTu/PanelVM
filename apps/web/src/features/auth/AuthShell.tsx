@@ -25,7 +25,7 @@ export function AuthShell({
 
       <main className="w-full max-w-[25rem] animate-pop-in">
         <div className="rounded-3xl bg-gradient-to-b from-white/35 via-white/10 to-white/5 p-px shadow-[0_30px_80px_-20px_rgb(0_0_0/0.6)]">
-          <div className="rounded-[calc(1.5rem-1px)] bg-white p-7 sm:p-9">
+          <div className="rounded-[calc(1.5rem-1px)] bg-surface p-7 sm:p-9">
             <div className="flex items-center gap-2.5">
               <span
                 aria-hidden="true"
@@ -33,12 +33,10 @@ export function AuthShell({
               >
                 <SquareTerminal className="h-[1.15rem] w-[1.15rem]" />
               </span>
-              <span className="text-[0.95rem] font-semibold tracking-tight text-navy">
-                Panel VM
-              </span>
+              <span className="text-[0.95rem] font-semibold tracking-tight text-ink">Panel VM</span>
             </div>
 
-            <h1 className="mt-7 text-[1.75rem] leading-tight font-semibold tracking-tight text-navy">
+            <h1 className="mt-7 text-[1.75rem] leading-tight font-semibold tracking-tight text-ink">
               {title}
             </h1>
             {subtitle && (

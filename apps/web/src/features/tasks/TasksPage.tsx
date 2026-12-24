@@ -186,7 +186,7 @@ export function TasksPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="!text-error"
+                  className="!text-error-fg"
                   onClick={() => setDelTask(t)}
                 >
                   Hapus
@@ -342,7 +342,7 @@ export function LogModal({
   });
   return (
     <Modal open={!!task} wide title={`Log: ${task?.name ?? ''}`} onClose={onClose}>
-      <pre className="max-h-96 overflow-auto rounded-xl bg-slate-900 p-3 text-xs whitespace-pre-wrap text-slate-100">
+      <pre className="palette-light max-h-96 overflow-auto rounded-xl bg-slate-900 p-3 text-xs whitespace-pre-wrap text-slate-100">
         {logs.error ? logs.error.message : logs.data?.log || 'Belum ada log.'}
       </pre>
     </Modal>

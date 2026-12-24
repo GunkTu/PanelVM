@@ -73,7 +73,7 @@ export function JobLog({
   return (
     <div>
       <div className="mb-2 flex items-center gap-2">
-        <span className="font-semibold text-navy">{data?.title ?? 'Memuat...'}</span>
+        <span className="font-semibold text-ink">{data?.title ?? 'Memuat...'}</span>
         {data && (
           <Badge tone={tone[data.status]} dot>
             {label[data.status]}
@@ -115,7 +115,7 @@ export function JobLog({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1e]">
+      <div className="palette-light overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1e]">
         <div
           className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2"
           aria-hidden="true"

@@ -161,7 +161,7 @@ export function AdminAwsPage() {
       {data && (
         <div className="space-y-4">
           <Card>
-            <h2 className="text-base font-semibold text-navy">1. Alamat server AWS</h2>
+            <h2 className="text-base font-semibold text-ink">1. Alamat server AWS</h2>
             <p className="mt-1 text-sm text-slate-600">
               Isi IP Tailscale server AWS (mis. 100.x.y.z). VM panel dan server AWS harus ada di
               tailnet yang sama.
@@ -207,7 +207,7 @@ export function AdminAwsPage() {
           {configured && (
             <>
               <Card>
-                <h2 className="text-base font-semibold text-navy">2. Public key panel</h2>
+                <h2 className="text-base font-semibold text-ink">2. Public key panel</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Tempel baris ini di{' '}
                   <strong>panel AWS &gt; Pengaturan &gt; Salin dari panel rumah</strong>. Panel AWS
@@ -215,7 +215,7 @@ export function AdminAwsPage() {
                   ini hanya bisa menjalankan perintah penerima salinan. Kunci privat tidak pernah
                   keluar dari server panel.
                 </p>
-                <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs break-all whitespace-pre-wrap text-slate-100 select-all">
+                <pre className="palette-light mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs break-all whitespace-pre-wrap text-slate-100 select-all">
                   {data.publicKey}
                 </pre>
                 <div className="mt-2 flex gap-2">
@@ -234,7 +234,7 @@ export function AdminAwsPage() {
               </Card>
 
               <Card>
-                <h2 className="text-base font-semibold text-navy">3. Host key server AWS</h2>
+                <h2 className="text-base font-semibold text-ink">3. Host key server AWS</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Pindai host key, lalu cocokkan fingerprint-nya dengan yang ada di server AWS
                   (jalankan <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> di sana).
@@ -275,7 +275,7 @@ export function AdminAwsPage() {
               </Card>
 
               <Card>
-                <h2 className="text-base font-semibold text-navy">4. Tes koneksi</h2>
+                <h2 className="text-base font-semibold text-ink">4. Tes koneksi</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   Memanggil perintah <code>status</code> di penerima AWS.
                   {data.lastOkAt ? ` Terakhir berhasil: ${formatTime(data.lastOkAt)}.` : ''}

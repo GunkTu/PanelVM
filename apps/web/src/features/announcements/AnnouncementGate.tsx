@@ -95,7 +95,7 @@ export function AnnouncementGate() {
       <div className="flex flex-col gap-6">
         {items.map((i) => (
           <article key={i.id}>
-            {items.length > 1 && <h2 className="text-base font-semibold text-navy">{i.title}</h2>}
+            {items.length > 1 && <h2 className="text-base font-semibold text-ink">{i.title}</h2>}
             <p className="mb-2 text-xs text-slate-500">{formatTime(i.createdAt)}</p>
             <RichText text={i.body} />
           </article>

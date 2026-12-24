@@ -189,17 +189,20 @@ Rancangan awal. Boleh disesuaikan lewat migrasi, tetapi beri tahu alasannya.
 
 **Design tokens** (definisikan sebagai CSS variables / Tailwind theme):
 
-| Token | Nilai |
-|---|---|
-| `--navy` (primer) | `#0B1F4B` |
-| `--navy-dark` | tentukan satu tingkat lebih gelap untuk hover/aktif |
-| `--white` | `#FFFFFF` |
-| `--yellow` (aksen) | `#F5B700` |
-| Abu netral | skala slate/gray untuk teks sekunder dan border |
-| Success / Error / Warning / Info | hijau / merah / kuning / biru |
+| Token | Nilai (terang) | Nilai (malam) |
+|---|---|---|
+| `--navy` (primer) | `#101F3A` | `#2D4D91` (isi tombol/aksen di konten; sidebar dan header memakai `--chrome`) |
+| `--navy-dark` | `#0A1528` (hover/aktif, teks di atas kuning) | sama |
+| `--yellow` (aksen) | `#F4BD20` | sama |
+| `--canvas` / `--surface` | `#F4F6F8` / `#FFFFFF` | `#0A101D` / `#121B2E` |
+| `--ink` (judul dan teks aksi) | `#101F3A` | `#E8EDF8` |
+| Abu netral | skala slate | skala slate dibalik (lihat `styles/index.css`) |
+| Success / Error / Warning / Info | `#147748` / `#B3262D` / amber / biru; teks memakai `*-fg` | varian `*-fg` lebih terang |
+
+Mode malam: kelas `dark` di `<html>` (pilihan Terang/Gelap/Ikuti perangkat, disimpan di `localStorage`, dipasang lebih awal oleh `public/theme-init.js` agar tanpa kedip). Palet ditimpa lewat CSS variable di `.dark`, jadi kelas Tailwind biasa (`text-slate-500`, `bg-red-50`) otomatis ikut. Pakai `bg-surface`, `text-ink`, `text-error-fg` (bukan `bg-white`, `text-navy`, `text-error`) untuk teks/latar di konten. Area yang selalu gelap (sidebar, header, blok konsol) diberi kelas `palette-light`; popup di dalamnya memakai `palette-restore`.
 
 Aturan:
-- Sidebar dan header berwarna biru tua, area konten putih, tombol aksi utama kuning dengan **teks biru tua**. Jangan pakai teks kuning di atas latar putih (kontras rendah). Periksa kontras sesuai WCAG AA.
+- Sidebar dan header berwarna biru tua, area konten putih (surface gelap di mode malam), tombol aksi utama kuning dengan **teks biru tua**. Satu halaman hanya punya satu tombol primer; aksi sekunder di baris tabel masuk menu "⋯" (`RowActions`/`DropdownMenu`), aksi merusak memakai varian `danger-ghost` dan tetap minta konfirmasi. Jangan pakai teks kuning di atas latar putih (kontras rendah). Periksa kontras sesuai WCAG AA.
 - Layout: sidebar kiri (nama VM aktif di atas), konten di tengah, ikon notifikasi di kanan atas.
 - UX halus: skeleton loading, transisi singkat, tidak ada reload halaman penuh, state loading/kosong/error dirancang di setiap layar.
 - Status VM (online/offline) dan status koneksi terminal selalu terlihat.

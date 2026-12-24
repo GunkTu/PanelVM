@@ -204,7 +204,7 @@ export function ProxmoxCreateVm({
           />
           <p className="text-sm text-slate-600">
             Setelah selesai, buka{' '}
-            <Link className="font-medium text-info underline" to="/admin/vms" onClick={close}>
+            <Link className="font-medium text-info-fg underline" to="/admin/vms" onClick={close}>
               Admin &gt; Kelola VM
             </Link>
             , pindai dan setujui host key VM, lalu hubungkan ke client. Panel tidak pernah menghapus

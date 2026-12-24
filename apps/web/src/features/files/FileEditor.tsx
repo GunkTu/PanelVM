@@ -94,7 +94,7 @@ export function FileEditor({
             <Button variant="ghost" onClick={() => setAskDiscard(false)}>
               Lanjut mengedit
             </Button>
-            <Button variant="ghost" className="!text-error" onClick={onClose}>
+            <Button variant="ghost" className="!text-error-fg" onClick={onClose}>
               Buang perubahan
             </Button>
             <Button

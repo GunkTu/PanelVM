@@ -59,7 +59,7 @@ export function ContextMenu({
       ref={ref}
       role="menu"
       style={{ left: pos.left, top: pos.top }}
-      className="fixed z-50 min-w-48 rounded-xl border border-slate-200 bg-white py-1 text-sm shadow-(--shadow-pop) animate-pop-in"
+      className="fixed z-50 min-w-48 rounded-xl border border-slate-200 bg-surface py-1 text-sm shadow-(--shadow-pop) animate-pop-in"
     >
       {items.map((it) => (
         <li key={it.key} role="none">
@@ -72,7 +72,7 @@ export function ContextMenu({
               onClose();
               it.onSelect();
             }}
-            className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${it.danger ? 'text-error' : 'text-slate-700'}`}
+            className={`flex w-full items-center gap-2.5 px-3 py-1.5 text-left transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 ${it.danger ? 'text-error-fg' : 'text-slate-700'}`}
           >
             <span aria-hidden="true" className="flex h-4 w-4 items-center justify-center">
               {it.icon}

@@ -819,7 +819,7 @@ export function FilesPage() {
               key={p}
               type="button"
               onClick={() => go(p)}
-              className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-sm text-slate-700 transition-colors hover:border-navy hover:bg-white hover:text-navy"
+              className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-sm text-slate-700 transition-colors hover:border-navy hover:bg-surface hover:text-ink"
             >
               {t}
             </button>
@@ -833,7 +833,7 @@ export function FilesPage() {
           >
             <button
               type="button"
-              className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
+              className="rounded px-1 text-info-fg hover:bg-blue-50 hover:underline"
               aria-label="Folder akar"
               onClick={() => go('/')}
             >
@@ -843,7 +843,7 @@ export function FilesPage() {
               <span key={i} className="flex items-center gap-0.5">
                 <button
                   type="button"
-                  className="rounded px-1 text-info hover:bg-blue-50 hover:underline"
+                  className="rounded px-1 text-info-fg hover:bg-blue-50 hover:underline"
                   onClick={() => go(`/${crumbs.slice(0, i + 1).join('/')}`)}
                 >
                   {c}
@@ -857,7 +857,7 @@ export function FilesPage() {
               type="button"
               aria-label="Ketik path"
               title="Ketik path"
-              className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-navy"
+              className="ml-auto rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-ink"
               onClick={() => setEditPath(path)}
             >
               <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
@@ -1013,7 +1013,7 @@ export function FilesPage() {
 
         {selected.size > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-navy/20 bg-navy/5 px-3 py-2">
-            <span className="text-sm font-medium text-navy">
+            <span className="text-sm font-medium text-ink">
               {selected.size} dipilih{selectedSize > 0 ? ` · ${formatBytes(selectedSize)}` : ''}
             </span>
             <Button
@@ -1046,7 +1046,7 @@ export function FilesPage() {
             <Button
               size="sm"
               variant="ghost"
-              className="!text-error"
+              className="!text-error-fg"
               icon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={() => setDialog({ kind: 'delete', names: [...selected] })}
             >
@@ -1081,7 +1081,7 @@ export function FilesPage() {
         onDrop={onDrop}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-3 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-info bg-white/90 text-info animate-fade-in">
+          <div className="pointer-events-none absolute inset-3 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-info bg-surface/90 text-info-fg animate-fade-in">
             <Upload aria-hidden="true" className="h-8 w-8" />
             <p className="text-lg font-semibold">Lepaskan untuk mengunggah ke {path}</p>
           </div>
@@ -1101,18 +1101,18 @@ export function FilesPage() {
                   />
                 </th>
                 <th className="px-2 py-3 font-semibold">
-                  <button type="button" className="hover:text-navy" onClick={() => sortBy('name')}>
+                  <button type="button" className="hover:text-ink" onClick={() => sortBy('name')}>
                     Nama{sortIndicator('name')}
                   </button>
                 </th>
                 <th className="hidden px-4 py-3 font-semibold sm:table-cell">
-                  <button type="button" className="hover:text-navy" onClick={() => sortBy('size')}>
+                  <button type="button" className="hover:text-ink" onClick={() => sortBy('size')}>
                     Ukuran{sortIndicator('size')}
                   </button>
                 </th>
                 <th className="hidden px-4 py-3 font-semibold lg:table-cell">Izin</th>
                 <th className="hidden px-4 py-3 font-semibold md:table-cell">
-                  <button type="button" className="hover:text-navy" onClick={() => sortBy('mtime')}>
+                  <button type="button" className="hover:text-ink" onClick={() => sortBy('mtime')}>
                     Diubah{sortIndicator('mtime')}
                   </button>
                 </th>
@@ -1134,7 +1134,7 @@ export function FilesPage() {
                 <tr>
                   <td
                     colSpan={colSpan + 1}
-                    className="px-4 py-10 text-center text-error"
+                    className="px-4 py-10 text-center text-error-fg"
                     role="alert"
                   >
                     {list.error.message}
@@ -1216,7 +1216,7 @@ export function FilesPage() {
                       >
                         <EntryIcon e={e} />
                         <span className="min-w-0">
-                          <span className="block truncate font-medium text-slate-900 group-hover:text-navy">
+                          <span className="block truncate font-medium text-slate-900 group-hover:text-ink">
                             {e.name}
                           </span>
                           <span className="block truncate text-xs text-slate-500 sm:hidden">
@@ -1239,7 +1239,7 @@ export function FilesPage() {
                       <button
                         type="button"
                         aria-label={`Menu ${e.name}`}
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-navy focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-ink focus-visible:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                         onClick={(ev) => {
                           if (!selected.has(e.name)) setSelected(new Set([e.name]));
                           openMenuBelow(ev.currentTarget, entryMenu(e));

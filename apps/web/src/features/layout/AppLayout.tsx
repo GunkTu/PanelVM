@@ -19,6 +19,8 @@ import {
   Megaphone,
   Menu,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   Package,
   Radio,
   ScrollText,
@@ -32,7 +34,15 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useMatch } from 'react-router-dom';
-import { Badge, Button, Skeleton, StatusDot, type BadgeTone } from '../../components';
+import {
+  Badge,
+  Button,
+  IconButton,
+  Skeleton,
+  StatusDot,
+  ThemeToggle,
+  type BadgeTone,
+} from '../../components';
 import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
 import type { NotificationItem, Vm } from '../../lib/types';
@@ -93,18 +103,26 @@ function NavGroup({
   title,
   items,
   onNavigate,
+  collapsed,
 }: {
   title?: string;
   items: NavItem[];
   onNavigate: () => void;
+  /** Sidebar ciut (hanya ikon, hanya di layar lebar). */
+  collapsed: boolean;
 }) {
   if (items.length === 0) return null;
   return (
     <div className="mt-5 first:mt-0">
       {title && (
-        <p className="mb-1.5 px-3 text-[0.68rem] font-semibold tracking-[0.12em] text-slate-400 uppercase">
+        <p
+          className={`mb-1.5 px-3 text-[0.68rem] font-semibold tracking-[0.12em] text-slate-400 uppercase ${collapsed ? 'lg:hidden' : ''}`}
+        >
           {title}
         </p>
+      )}
+      {title && collapsed && (
+        <div aria-hidden="true" className="mx-3 mb-2 hidden border-t border-white/10 lg:block" />
       )}
       <ul className="flex flex-col gap-0.5">
         {items.map((it) => (
@@ -113,8 +131,9 @@ function NavGroup({
               to={it.to}
               end={it.end}
               onClick={onNavigate}
+              title={collapsed ? it.label : undefined}
               className={({ isActive }) =>
-                `group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${isActive ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`
+                `group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${isActive ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`
               }
             >
               {({ isActive }) => (
@@ -129,7 +148,7 @@ function NavGroup({
                     aria-hidden="true"
                     className={`h-[1.15rem] w-[1.15rem] shrink-0 ${isActive ? 'text-yellow' : 'text-slate-400 group-hover:text-slate-200'}`}
                   />
-                  {it.label}
+                  <span className={collapsed ? 'lg:sr-only' : ''}>{it.label}</span>
                 </>
               )}
             </NavLink>
@@ -180,18 +199,18 @@ function Notifications() {
       >
         <Bell aria-hidden="true" className="h-5 w-5" />
         {!!data?.unread && (
-          <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-yellow px-1 text-[0.65rem] font-bold text-navy">
+          <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-yellow px-1 text-[0.65rem] font-bold text-navy-dark">
             {data.unread}
           </span>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-800 shadow-(--shadow-pop) animate-pop-in">
+        <div className="palette-restore absolute right-0 z-30 mt-2 w-96 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-surface text-slate-800 shadow-(--shadow-pop) animate-pop-in">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <span className="text-sm font-semibold text-navy">Notifikasi</span>
+            <span className="text-sm font-semibold text-ink">Notifikasi</span>
             <button
               type="button"
-              className="inline-flex items-center gap-1 text-xs font-medium text-info hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-info-fg hover:underline"
               onClick={() => readAll.mutate()}
             >
               <CheckCheck aria-hidden="true" className="h-3.5 w-3.5" />
@@ -237,6 +256,22 @@ export function AppLayout() {
   const vmId = vmMatch?.params.vmId;
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('panelvm-sidebar') === 'collapsed';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem('panelvm-sidebar', c ? 'open' : 'collapsed');
+      } catch {
+        /* penyimpanan diblokir: ciut hanya berlaku di sesi ini */
+      }
+      return !c;
+    });
 
   const vm = useQuery({
     queryKey: ['vm', vmId],
@@ -324,22 +359,52 @@ export function AppLayout() {
 
       <aside
         aria-label="Navigasi utama"
-        className={`z-30 flex w-72 shrink-0 flex-col bg-gradient-to-b from-navy to-navy-dark text-white transition-transform duration-200 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 lg:sticky lg:top-0 lg:h-screen ${menuOpen ? 'max-lg:translate-x-0' : 'max-lg:-translate-x-full'}`}
+        className={`palette-light z-30 flex w-72 shrink-0 flex-col bg-gradient-to-b from-chrome to-chrome-dark text-white transition-[transform,width] duration-200 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 lg:sticky lg:top-0 lg:h-screen ${collapsed ? 'lg:w-[4.75rem]' : ''} ${menuOpen ? 'max-lg:translate-x-0' : 'max-lg:-translate-x-full'}`}
       >
-        <div className="flex items-center gap-3 px-5 pt-5 pb-4">
+        <div
+          className={`flex items-center gap-3 px-5 pt-5 pb-4 ${collapsed ? 'lg:flex-col lg:gap-2 lg:px-0' : ''}`}
+        >
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-yellow text-navy shadow-md"
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-yellow text-navy-dark shadow-md ${collapsed ? 'lg:mx-auto' : ''}`}
           >
             <SquareTerminal className="h-5 w-5" />
           </span>
-          <div className="leading-tight">
+          <div className={`min-w-0 flex-1 leading-tight ${collapsed ? 'lg:hidden' : ''}`}>
             <p className="text-base font-semibold tracking-tight">Panel VM</p>
             <p className="text-xs text-slate-400">Akses VM Proxmox</p>
           </div>
+          <IconButton
+            label={collapsed ? 'Lebarkan sidebar' : 'Ciutkan sidebar'}
+            icon={
+              collapsed ? (
+                <PanelLeftOpen aria-hidden="true" />
+              ) : (
+                <PanelLeftClose aria-hidden="true" />
+              )
+            }
+            onClick={toggleCollapsed}
+            aria-expanded={!collapsed}
+            className="hidden !text-slate-300 hover:!bg-white/10 hover:!text-white lg:inline-flex"
+          />
         </div>
 
-        <div className="mx-4 rounded-xl border border-white/10 bg-white/5 p-3">
+        {collapsed && (
+          <div
+            className="mx-auto hidden h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 lg:flex"
+            title={
+              vm.data ? `${vm.data.name}: ${statusLabel[vm.data.status]}` : 'Belum ada VM dipilih'
+            }
+          >
+            <StatusDot tone={vm.data ? statusTone[vm.data.status] : 'neutral'} />
+            <span className="sr-only">
+              {vm.data ? `${vm.data.name}: ${statusLabel[vm.data.status]}` : 'Belum ada VM dipilih'}
+            </span>
+          </div>
+        )}
+        <div
+          className={`mx-4 rounded-xl border border-white/10 bg-white/5 p-3 ${collapsed ? 'lg:hidden' : ''}`}
+        >
           <p className="text-[0.68rem] font-semibold tracking-[0.12em] text-slate-400 uppercase">
             VM aktif
           </p>
@@ -366,14 +431,24 @@ export function AppLayout() {
           )}
         </div>
 
-        <nav aria-label="Menu utama" className="mt-5 flex-1 overflow-y-auto px-4 pb-4">
+        <nav
+          aria-label="Menu utama"
+          className={`mt-5 flex-1 overflow-y-auto px-4 pb-4 ${collapsed ? 'lg:px-3' : ''}`}
+        >
           <NavGroup
             items={[{ to: '/vms', label: 'VM Saya', icon: LayoutGrid, end: true }]}
             onNavigate={closeMenu}
+            collapsed={collapsed}
           />
-          <NavGroup title="VM ini" items={[...overviewItem, ...vmModules]} onNavigate={closeMenu} />
-          <NavGroup title="Admin" items={adminItems} onNavigate={closeMenu} />
           <NavGroup
+            title="VM ini"
+            items={[...overviewItem, ...vmModules]}
+            onNavigate={closeMenu}
+            collapsed={collapsed}
+          />
+          <NavGroup title="Admin" items={adminItems} onNavigate={closeMenu} collapsed={collapsed} />
+          <NavGroup
+            collapsed={collapsed}
             title="Akun"
             items={[
               { to: '/account', label: 'Akun Saya', icon: UserRound },
@@ -385,15 +460,15 @@ export function AppLayout() {
           />
         </nav>
 
-        <div className="border-t border-white/10 p-4">
-          <div className="flex items-center gap-3">
+        <div className={`border-t border-white/10 p-4 ${collapsed ? 'lg:px-2' : ''}`}>
+          <div className={`flex items-center gap-3 ${collapsed ? 'lg:justify-center' : ''}`}>
             <span
               aria-hidden="true"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-sm font-semibold uppercase"
             >
               {user.email.slice(0, 1)}
             </span>
-            <div className="min-w-0">
+            <div className={`min-w-0 ${collapsed ? 'lg:hidden' : ''}`}>
               <p className="truncate text-sm font-medium" title={user.email}>
                 {user.email}
               </p>
@@ -404,17 +479,26 @@ export function AppLayout() {
             variant="ghost"
             size="sm"
             icon={<LogOut className="h-4 w-4" />}
-            className="mt-3 w-full !border-white/20 !bg-white/5 !text-white hover:!bg-white/10"
+            className={`mt-3 w-full !border-white/20 !bg-white/5 !text-white hover:!bg-white/10 ${collapsed ? 'lg:hidden' : ''}`}
             loading={logout.isPending}
             onClick={() => logout.mutate()}
           >
             Keluar
           </Button>
+          {collapsed && (
+            <IconButton
+              label="Keluar"
+              icon={<LogOut aria-hidden="true" />}
+              disabled={logout.isPending}
+              onClick={() => logout.mutate()}
+              className="mx-auto mt-3 hidden !text-slate-300 hover:!bg-white/10 hover:!text-white lg:inline-flex"
+            />
+          )}
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-3 border-b border-white/10 bg-navy px-4 text-white shadow-sm sm:px-6">
+        <header className="palette-light sticky top-0 z-10 flex h-14 items-center justify-between gap-3 border-b border-white/10 bg-chrome px-4 text-white shadow-sm sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -447,11 +531,12 @@ export function AppLayout() {
                 {statusLabel[vm.data.status]}
               </Badge>
             )}
+            <ThemeToggle onDark />
             <Notifications />
           </div>
         </header>
         {user.role === 'client' && <BillingBanner />}
-        <main className="mx-auto w-full max-w-7xl min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="mx-auto w-full max-w-[96rem] min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
           <div key={location.pathname} className="animate-fade-in">
             <Outlet />
           </div>

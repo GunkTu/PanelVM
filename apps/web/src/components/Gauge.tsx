@@ -11,7 +11,7 @@ export function Gauge({
   const p = Math.min(100, Math.max(0, percent));
   const r = 34;
   const c = 2 * Math.PI * r;
-  const color = p >= 90 ? '#b91c1c' : p >= 75 ? '#f5b700' : '#15803d';
+  const color = p >= 90 ? '#dc2626' : p >= 75 ? '#f4bd20' : '#16a34a';
   return (
     <div
       role="progressbar"
@@ -23,7 +23,7 @@ export function Gauge({
       style={{ width: size, height: size }}
     >
       <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90" aria-hidden="true">
-        <circle cx="40" cy="40" r={r} fill="none" stroke="#e2e8f0" strokeWidth="8" />
+        <circle cx="40" cy="40" r={r} fill="none" stroke="var(--chart-grid)" strokeWidth="8" />
         <circle
           cx="40"
           cy="40"
@@ -37,7 +37,7 @@ export function Gauge({
           className="transition-all duration-700"
         />
       </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-navy">
+      <span className="absolute inset-0 flex items-center justify-center text-lg font-semibold text-ink">
         {Math.round(p)}%
       </span>
     </div>

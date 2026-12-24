@@ -88,7 +88,7 @@ export function AdminPreviewsPage() {
               header: 'VM / Pemilik',
               render: (p) => (
                 <div>
-                  <p className="font-medium text-navy">{p.vmName}</p>
+                  <p className="font-medium text-ink">{p.vmName}</p>
                   <p className="text-xs text-slate-500">{p.owner}</p>
                 </div>
               ),
@@ -135,7 +135,7 @@ export function AdminPreviewsPage() {
                     href={p.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-navy hover:bg-slate-50"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-surface px-3 text-sm font-medium text-ink hover:bg-slate-50"
                   >
                     <ExternalLink aria-hidden="true" className="h-4 w-4" />
                     Buka
@@ -161,7 +161,7 @@ export function AdminPreviewsPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="!text-error"
+                    className="!text-error-fg"
                     onClick={() => setTarget(p)}
                   >
                     Cabut

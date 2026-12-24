@@ -12,7 +12,7 @@ export interface EmptyStateProps {
 export function EmptyState({ icon, title, description, action, className = '' }: EmptyStateProps) {
   return (
     <div
-      className={`flex flex-col items-center justify-center rounded-(--radius-card) border border-dashed border-slate-300 bg-white/60 px-6 py-12 text-center ${className}`}
+      className={`flex flex-col items-center justify-center rounded-(--radius-card) border border-dashed border-slate-300 bg-surface/60 px-6 py-12 text-center ${className}`}
     >
       {icon && (
         <span

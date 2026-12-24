@@ -15,10 +15,10 @@ DB_PASSWORD=password_dari_menu_database`;
 /** Panduan ringkas deploy Laravel dari nol sampai tampil, mengikuti urutan fitur di panel. */
 export function LaravelGuide({ vmId }: { vmId: string }) {
   const to = (page: string) => `/vms/${vmId}/${page}`;
-  const link = 'font-medium text-info underline';
+  const link = 'font-medium text-info-fg underline';
   return (
     <details className="group mt-4 card p-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 p-4 font-semibold text-navy">
+      <summary className="flex cursor-pointer list-none items-center gap-2 p-4 font-semibold text-ink">
         <BookOpen aria-hidden="true" className="h-5 w-5 text-slate-500" />
         Panduan deploy Laravel (tombol cepat: menu situs → Siapkan Laravel)
         <ChevronDown
@@ -62,7 +62,7 @@ export function LaravelGuide({ vmId }: { vmId: string }) {
         <li>
           <strong>Isi file .env</strong> lewat tombol <em>Edit .env</em> di kartu situs. Bagian yang
           harus kamu sesuaikan:
-          <pre className="mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
+          <pre className="palette-light mt-2 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
             {ENV_EXAMPLE}
           </pre>
           <p className="mt-2">

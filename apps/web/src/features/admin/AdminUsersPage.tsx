@@ -234,7 +234,7 @@ export function AdminUsersPage() {
             required
           />
           {create.error && (
-            <p role="alert" className="text-sm text-error">
+            <p role="alert" className="text-sm text-error-fg">
               {create.error.message}
             </p>
           )}
@@ -264,7 +264,7 @@ export function AdminUsersPage() {
             onChange={(e) => setNewPassword(e.target.value)}
           />
           {resetPw.error && (
-            <p role="alert" className="text-sm text-error">
+            <p role="alert" className="text-sm text-error-fg">
               {resetPw.error.message}
             </p>
           )}

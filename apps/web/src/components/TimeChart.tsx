@@ -136,10 +136,16 @@ export function TimeChart({
                 x2={W - PAD.r}
                 y1={model.y(v)}
                 y2={model.y(v)}
-                stroke="#e2e8f0"
+                stroke="var(--chart-grid)"
                 strokeWidth="1"
               />
-              <text x={PAD.l - 6} y={model.y(v) + 3} textAnchor="end" fontSize="10" fill="#64748b">
+              <text
+                x={PAD.l - 6}
+                y={model.y(v) + 3}
+                textAnchor="end"
+                fontSize="10"
+                fill="var(--chart-text)"
+              >
                 {format(v)}
               </text>
             </g>
@@ -152,7 +158,7 @@ export function TimeChart({
             y={H - 8}
             textAnchor={i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}
             fontSize="10"
-            fill="#64748b"
+            fill="var(--chart-text)"
           >
             {timeLabel(t, model.span)}
           </text>
@@ -184,7 +190,7 @@ export function TimeChart({
               x2={model.x(hp.ts)}
               y1={PAD.t}
               y2={baseY}
-              stroke="#94a3b8"
+              stroke="var(--chart-axis)"
               strokeDasharray="3 3"
             />
             {series.map((s) => {
@@ -196,7 +202,7 @@ export function TimeChart({
                   cy={model.y(v)}
                   r="3.5"
                   fill={s.color}
-                  stroke="#fff"
+                  stroke="var(--chart-surface)"
                   strokeWidth="1.5"
                 />
               );
@@ -218,10 +224,10 @@ export function TimeChart({
       </ul>
       {hp && (
         <div
-          className="pointer-events-none absolute top-1 z-10 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-xs shadow-(--shadow-card)"
+          className="pointer-events-none absolute top-1 z-10 rounded-lg border border-slate-200 bg-surface/95 px-2.5 py-1.5 text-xs shadow-(--shadow-card)"
           style={{ left: `${Math.min(70, Math.max(2, (model.x(hp.ts) / W) * 100 - 8))}%` }}
         >
-          <p className="font-medium text-navy">
+          <p className="font-medium text-ink">
             {new Date(hp.ts).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'medium' })}
           </p>
           {series.map((s) => (

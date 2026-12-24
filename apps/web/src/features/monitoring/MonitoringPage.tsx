@@ -110,7 +110,7 @@ function StatCard({
       <h2 className="flex items-center gap-2 text-sm font-medium text-slate-600">
         <span
           aria-hidden="true"
-          className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-navy"
+          className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-ink"
         >
           {icon}
         </span>
@@ -124,7 +124,7 @@ function StatCard({
 function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="card p-4">
-      <h3 className="mb-2 text-sm font-semibold text-navy">{title}</h3>
+      <h3 className="mb-2 text-sm font-semibold text-ink">{title}</h3>
       {children}
     </div>
   );
@@ -252,13 +252,13 @@ export function MonitoringPage() {
             <StatCard title={`CPU (${data.cpus} inti)`} icon={<Cpu className="h-4 w-4" />}>
               <div className="flex items-center gap-4">
                 {data.cpuPercent === null ? (
-                  <p className="text-2xl font-semibold text-navy">-</p>
+                  <p className="text-2xl font-semibold text-ink">-</p>
                 ) : (
                   <Gauge percent={data.cpuPercent} label="Penggunaan CPU" />
                 )}
                 <div className="min-w-0 text-xs text-slate-500">
                   <p>Beban 1 menit</p>
-                  <p className="text-lg font-semibold text-navy">{data.load[0].toFixed(2)}</p>
+                  <p className="text-lg font-semibold text-ink">{data.load[0].toFixed(2)}</p>
                   <p className="mt-1">{data.diskIo.iops} IOPS</p>
                 </div>
               </div>
@@ -267,7 +267,7 @@ export function MonitoringPage() {
               <div className="flex items-center gap-4">
                 <Gauge percent={memPct} label="Penggunaan memori" />
                 <div className="min-w-0 text-xs text-slate-500">
-                  <p className="text-sm font-semibold text-navy">
+                  <p className="text-sm font-semibold text-ink">
                     {formatBytes(data.mem.usedBytes)}
                   </p>
                   <p>dari {formatBytes(data.mem.totalBytes)}</p>
@@ -288,7 +288,7 @@ export function MonitoringPage() {
                 <div className="flex items-center gap-4">
                   <Gauge percent={rootDisk.percent} label={`Disk ${rootDisk.mount}`} />
                   <div className="min-w-0 text-xs text-slate-500">
-                    <p className="text-sm font-semibold text-navy">
+                    <p className="text-sm font-semibold text-ink">
                       {formatBytes(rootDisk.usedBytes)}
                     </p>
                     <p>dari {formatBytes(rootDisk.totalBytes)}</p>
@@ -303,8 +303,8 @@ export function MonitoringPage() {
             </StatCard>
             <StatCard title="Jaringan & uptime" icon={<Network className="h-4 w-4" />}>
               <p className="text-sm text-slate-600">
-                ↓ <span className="font-semibold text-navy">{rate(data.net.rxBps)}</span> · ↑{' '}
-                <span className="font-semibold text-navy">{rate(data.net.txBps)}</span>
+                ↓ <span className="font-semibold text-ink">{rate(data.net.rxBps)}</span> · ↑{' '}
+                <span className="font-semibold text-ink">{rate(data.net.txBps)}</span>
               </p>
               <p className="mt-3 flex items-center gap-1.5 text-xs text-slate-500">
                 <Clock aria-hidden="true" className="h-3.5 w-3.5" />
@@ -332,7 +332,7 @@ export function MonitoringPage() {
                     yMax={100}
                     format={pct}
                     emptyText={emptyText}
-                    series={[{ key: 'cpu', label: 'CPU', color: '#0B1F4B', area: true }]}
+                    series={[{ key: 'cpu', label: 'CPU', color: 'var(--chart-ink)', area: true }]}
                   />
                 </ChartCard>
                 <ChartCard title="Memori dan swap (%)">

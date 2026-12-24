@@ -197,7 +197,7 @@ function QueryEditor({
               </tbody>
             </table>
             {run.data.truncated && (
-              <p className="p-2 text-warning">
+              <p className="p-2 text-warning-fg">
                 Hasil dipotong karena terlalu besar. Persempit dengan LIMIT.
               </p>
             )}
@@ -430,7 +430,7 @@ export function DatabasesPage() {
             .map((e) => (
               <div key={e.engine} className="card p-5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-navy">
+                  <span className="font-semibold text-ink">
                     {e.engine === 'postgres'
                       ? 'PostgreSQL'
                       : e.flavor === 'mariadb'
@@ -508,7 +508,7 @@ export function DatabasesPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="!text-error"
+                        className="!text-error-fg"
                         onClick={() => setDropDb(d.name)}
                       >
                         Hapus
@@ -579,7 +579,7 @@ export function DatabasesPage() {
                             <button
                               type="button"
                               aria-label={`Cabut akses ${u.name} ke ${d.name}`}
-                              className="text-xs text-error"
+                              className="text-xs text-error-fg"
                               onClick={() => revoke.mutate({ user: u.name, database: d.name })}
                             >
                               ×
@@ -616,7 +616,7 @@ export function DatabasesPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="!text-error"
+                        className="!text-error-fg"
                         onClick={() => setDropUser(u.name)}
                       >
                         Hapus

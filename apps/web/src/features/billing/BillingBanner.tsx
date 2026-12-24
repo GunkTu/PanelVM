@@ -22,7 +22,7 @@ export function BillingBanner() {
   return (
     <div
       role="status"
-      className={`px-4 py-2 text-center text-sm sm:px-6 ${expired.length > 0 ? 'bg-red-600 text-white' : 'bg-yellow text-navy'}`}
+      className={`px-4 py-2 text-center text-sm sm:px-6 ${expired.length > 0 ? 'bg-error text-white' : 'bg-yellow text-navy-dark'}`}
     >
       {first.status === 'expired'
         ? `Sewa VM ${first.vmName} berakhir pada ${formatDate(first.paidUntil)}: terminal tidak bisa dipakai. `

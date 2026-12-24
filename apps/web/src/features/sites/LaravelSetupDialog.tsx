@@ -152,12 +152,12 @@ export function LaravelSetupDialog({
                 <li
                   key={s.key}
                   className={`flex items-start gap-3 rounded-xl border p-3 ${
-                    isNext ? 'border-info/50 bg-info/5' : 'border-slate-200 bg-white'
+                    isNext ? 'border-info/50 bg-info/5' : 'border-slate-200 bg-surface'
                   }`}
                 >
                   <span className="mt-0.5 shrink-0">
                     {s.state === 'done' ? (
-                      <CheckCircle2 aria-label="Selesai" className="h-5 w-5 text-success" />
+                      <CheckCircle2 aria-label="Selesai" className="h-5 w-5 text-success-fg" />
                     ) : s.state === 'manual' ? (
                       <Hand aria-label="Sesuai kebutuhan" className="h-5 w-5 text-slate-400" />
                     ) : (
@@ -165,11 +165,11 @@ export function LaravelSetupDialog({
                     )}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-navy">
+                    <div className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-ink">
                       <span className="text-slate-400">{i + 1}.</span>
                       {s.title}
                       {isNext && (
-                        <span className="rounded-full bg-info/10 px-2 py-0.5 text-xs text-info">
+                        <span className="rounded-full bg-info/10 px-2 py-0.5 text-xs text-info-fg">
                           berikutnya
                         </span>
                       )}

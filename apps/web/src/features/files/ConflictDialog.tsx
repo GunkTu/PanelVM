@@ -101,7 +101,7 @@ export function ConflictDialog({
                     disabled={disabled}
                     title={disabled ? 'Folder tidak bisa ditimpa' : o.hint}
                     onClick={() => setChoices((s) => ({ ...s, [c.name]: o.value }))}
-                    className={`px-3 py-1.5 transition-colors ${on ? (o.value === 'replace' ? 'bg-error text-white' : 'bg-navy text-white') : 'bg-white text-slate-700 hover:bg-slate-50'} ${disabled ? 'cursor-not-allowed opacity-40' : ''} border-r border-slate-300 last:border-r-0`}
+                    className={`px-3 py-1.5 transition-colors ${on ? (o.value === 'replace' ? 'bg-error text-white' : 'bg-navy text-white') : 'bg-surface text-slate-700 hover:bg-slate-50'} ${disabled ? 'cursor-not-allowed opacity-40' : ''} border-r border-slate-300 last:border-r-0`}
                   >
                     {o.label}
                   </button>

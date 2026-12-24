@@ -83,7 +83,7 @@ export function AccountPage() {
         </Card>
 
         <Card>
-          <h2 className="mb-1 text-lg font-semibold text-navy">Ganti password</h2>
+          <h2 className="mb-1 text-lg font-semibold text-ink">Ganti password</h2>
           <p className="mb-4 text-sm text-slate-600">
             Setelah diganti, semua sesi Anda di perangkat lain diputus dan harus masuk ulang.
           </p>

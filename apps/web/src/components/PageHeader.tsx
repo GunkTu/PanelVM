@@ -20,7 +20,7 @@ export function PageHeader({ title, description, icon, actions }: PageHeaderProp
           </span>
         )}
         <div className="min-w-0">
-          <h1 className="text-2xl font-semibold text-navy">{title}</h1>
+          <h1 className="text-2xl font-semibold text-ink">{title}</h1>
           {description && <p className="mt-1 max-w-2xl text-sm text-slate-600">{description}</p>}
         </div>
       </div>

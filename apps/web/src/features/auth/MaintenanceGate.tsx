@@ -28,7 +28,7 @@ export function MaintenanceGate({ children }: { children: ReactNode }) {
       <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-navy text-yellow shadow-(--shadow-card)">
         <Construction aria-hidden="true" className="h-8 w-8" />
       </span>
-      <h1 className="text-2xl font-semibold text-navy">Sedang dalam pemeliharaan</h1>
+      <h1 className="text-2xl font-semibold text-ink">Sedang dalam pemeliharaan</h1>
       <p className="mt-2 max-w-md text-slate-600">{m.message}</p>
       <p className="mt-1 max-w-md text-sm text-slate-500">
         Halaman ini akan terbuka otomatis begitu pemeliharaan selesai. Situs web Anda di VM tetap

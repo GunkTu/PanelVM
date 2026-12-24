@@ -63,7 +63,7 @@ const Inline = ({ text }: { text: string }) => (
   <>
     {parseInline(text).map((s, i) =>
       s.bold ? (
-        <strong key={i} className="font-semibold text-navy">
+        <strong key={i} className="font-semibold text-ink">
           {s.text}
         </strong>
       ) : (
@@ -78,7 +78,7 @@ export function RichText({ text }: { text: string }): ReactNode {
     <div className="flex flex-col gap-2.5 text-sm leading-relaxed text-slate-700">
       {parseBody(text).map((b, i) =>
         b.type === 'h' ? (
-          <h3 key={i} className="mt-1 text-sm font-semibold text-navy">
+          <h3 key={i} className="mt-1 text-sm font-semibold text-ink">
             <Inline text={b.text} />
           </h3>
         ) : b.type === 'ul' ? (

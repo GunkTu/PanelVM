@@ -241,7 +241,7 @@ export function ProxmoxCreateCt({
             CT terdaftar di panel dengan login root memakai kunci SSH khusus panel. Bila opsi
             hubungkan otomatis aktif, CT langsung online dan bisa dibuka terminalnya dari panel.
             Untuk memberikannya ke client, buka{' '}
-            <Link className="font-medium text-info underline" to="/admin/vms" onClick={close}>
+            <Link className="font-medium text-info-fg underline" to="/admin/vms" onClick={close}>
               Admin &gt; Kelola VM
             </Link>
             . Menghapus CT dilakukan lewat Proxmox; panel tidak pernah menghapus apa pun.
@@ -343,7 +343,7 @@ export function ProxmoxCreateCt({
                     </li>
                     <li>
                       Token panel belum diberi akses ke storage itu. Jalankan di shell Proxmox:
-                      <pre className="mt-1 overflow-x-auto rounded bg-white/70 p-2 whitespace-pre-wrap">{`pveum role modify PanelVM --privs "Datastore.AllocateTemplate" --append 1
+                      <pre className="mt-1 overflow-x-auto rounded bg-surface/70 p-2 whitespace-pre-wrap">{`pveum role modify PanelVM --privs "Datastore.AllocateTemplate" --append 1
 pveum acl modify /storage/local --users panel@pve --roles PanelVM
 pveum acl modify /storage/local --tokens 'panel@pve!panel' --roles PanelVM`}</pre>
                     </li>

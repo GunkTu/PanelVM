@@ -179,7 +179,7 @@ export function ServicesPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="!text-error"
+                          className="!text-error-fg"
                           onClick={() => ask(s.name, 'stop')}
                         >
                           Stop
@@ -246,12 +246,12 @@ export function ServicesPage() {
         </select>
         {logs.isLoading && <p className="mt-3 text-slate-500">Memuat log...</p>}
         {logs.error && (
-          <p role="alert" className="mt-3 text-error">
+          <p role="alert" className="mt-3 text-error-fg">
             {logs.error.message}
           </p>
         )}
         {logs.data && (
-          <pre className="mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-[#0a0f1e] p-4 font-mono text-xs text-slate-200">
+          <pre className="palette-light mt-3 max-h-96 overflow-auto whitespace-pre-wrap rounded-xl bg-[#0a0f1e] p-4 font-mono text-xs text-slate-200">
             {logs.data.log || 'Log kosong.'}
           </pre>
         )}

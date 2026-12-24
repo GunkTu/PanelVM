@@ -154,7 +154,7 @@ export function TunnelPage() {
           <Card>
             {s.state === 'not_installed' && (
               <>
-                <h2 className="text-lg font-semibold text-navy">Pasang cloudflared</h2>
+                <h2 className="text-lg font-semibold text-ink">Pasang cloudflared</h2>
                 <p className="mt-1 text-sm text-slate-600">
                   cloudflared adalah program resmi Cloudflare yang menghubungkan VM ke Cloudflare.
                   Butuh <code>curl</code> (menu Aplikasi, Alat dasar).
@@ -176,7 +176,7 @@ export function TunnelPage() {
 
             {s.state !== 'not_installed' && (
               <>
-                <h2 className="text-lg font-semibold text-navy">
+                <h2 className="text-lg font-semibold text-ink">
                   {s.state === 'running'
                     ? 'Tunnel tersambung ke Cloudflare'
                     : s.configured
@@ -202,7 +202,7 @@ export function TunnelPage() {
                   </p>
                 )}
                 {s.log && (
-                  <pre className="mt-3 max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 text-xs whitespace-pre-wrap text-slate-100">
+                  <pre className="palette-light mt-3 max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 text-xs whitespace-pre-wrap text-slate-100">
                     {s.log}
                   </pre>
                 )}
@@ -249,7 +249,7 @@ export function TunnelPage() {
           </Card>
 
           <Card>
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
               <Cloud aria-hidden="true" className="h-4 w-4" /> Tahapan pemasangan
             </h2>
             <ol className="mt-3 space-y-3 text-sm text-slate-700">
@@ -259,13 +259,13 @@ export function TunnelPage() {
                     {i + 1}
                   </span>
                   <span>
-                    <b className="text-navy">{st.title}.</b> {st.body}
+                    <b className="text-ink">{st.title}.</b> {st.body}
                   </span>
                 </li>
               ))}
             </ol>
             <a
-              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-navy underline"
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-ink underline"
               href="https://one.dash.cloudflare.com/"
               target="_blank"
               rel="noopener noreferrer"

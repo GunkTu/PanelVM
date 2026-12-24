@@ -70,7 +70,7 @@ function CreateVmModal({ open, onClose }: { open: boolean; onClose: () => void }
           panel.
         </p>
         {create.error && (
-          <p role="alert" className="text-sm text-error">
+          <p role="alert" className="text-sm text-error-fg">
             {create.error.message}
           </p>
         )}
@@ -196,7 +196,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
         ))}
 
         <section>
-          <h3 className="font-semibold text-navy">1. Public key panel</h3>
+          <h3 className="font-semibold text-ink">1. Public key panel</h3>
           <p className="mt-1 text-slate-600">
             Tambahkan baris ini ke <code>~/.ssh/authorized_keys</code> milik user{' '}
             <code>{vm.sshUser}</code> di VM.
@@ -217,7 +217,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
         </section>
 
         <section>
-          <h3 className="font-semibold text-navy">2. Host key SSH</h3>
+          <h3 className="font-semibold text-ink">2. Host key SSH</h3>
           <p className="mt-1">
             Status:{' '}
             {vm.hostKeyApproved ? (
@@ -240,7 +240,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
           {scan && (
             <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
               {scan.changed && (
-                <p className="mb-2 font-semibold text-error">
+                <p className="mb-2 font-semibold text-error-fg">
                   Peringatan: fingerprint berbeda dari yang disetujui sebelumnya. Setujui hanya bila
                   VM memang dibangun ulang.
                 </p>
@@ -259,7 +259,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
         </section>
 
         <section>
-          <h3 className="font-semibold text-navy">3. Koneksi</h3>
+          <h3 className="font-semibold text-ink">3. Koneksi</h3>
           <Button
             variant="secondary"
             className="mt-2"
@@ -275,7 +275,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
         </section>
 
         <section>
-          <h3 className="font-semibold text-navy">Client pemilik VM</h3>
+          <h3 className="font-semibold text-ink">Client pemilik VM</h3>
           <select
             aria-label="Client pemilik VM"
             className="mt-2 w-full h-10 px-3"
@@ -296,7 +296,7 @@ function ManageVmModal({ vm, onClose }: { vm: Vm; onClose: () => void }) {
         </section>
 
         <section>
-          <h3 className="font-semibold text-navy">Modul aktif</h3>
+          <h3 className="font-semibold text-ink">Modul aktif</h3>
           <div className="mt-2 grid grid-cols-2 gap-2">
             {(Object.keys(MODULE_LABELS) as (keyof Modules)[]).map((m) => (
               <label key={m} className="flex items-center gap-2">

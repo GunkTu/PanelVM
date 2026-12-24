@@ -94,7 +94,7 @@ export function SiteDatabaseDialog({
                 ? 'Situs statis tidak memakai database; kredensial ini untuk dipakai di aplikasi lain.'
                 : 'File .env tidak ditemukan atau tidak bisa ditulis, jadi tempel ini ke konfigurasi aplikasi Anda:'}
             </p>
-            <pre className="mt-2 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs text-slate-100 select-all">
+            <pre className="palette-light mt-2 overflow-x-auto rounded-xl bg-slate-900 p-3 text-xs text-slate-100 select-all">
               {snippet}
             </pre>
             <Button variant="ghost" size="sm" className="mt-2" onClick={() => copy(snippet)}>

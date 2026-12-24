@@ -84,7 +84,7 @@ export function TerminalPage() {
         {tabs.map((t, i) => (
           <div
             key={t.key}
-            className={`flex items-center gap-2 rounded-lg border py-1 pr-1.5 pl-3 text-sm transition-colors ${t.key === active ? 'border-navy bg-navy text-white shadow-(--shadow-card)' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'}`}
+            className={`flex items-center gap-2 rounded-lg border py-1 pr-1.5 pl-3 text-sm transition-colors ${t.key === active ? 'border-navy bg-navy text-white shadow-(--shadow-card)' : 'border-slate-200 bg-surface text-slate-700 hover:border-slate-300'}`}
           >
             <button
               type="button"
@@ -128,7 +128,7 @@ export function TerminalPage() {
         </p>
       )}
 
-      <div className="mt-3 overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1e] shadow-(--shadow-lift)">
+      <div className="palette-light mt-3 overflow-hidden rounded-xl border border-slate-800 bg-[#0a0f1e] shadow-(--shadow-lift)">
         <div
           className="flex items-center gap-1.5 border-b border-white/10 px-3 py-2"
           aria-hidden="true"

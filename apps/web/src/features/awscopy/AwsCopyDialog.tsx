@@ -261,7 +261,7 @@ export function AwsCopyDialog({
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-slate-50 p-3">
             <dt className="text-slate-500">Domain</dt>
-            <dd className="font-medium break-all text-navy">{p.source.domain}</dd>
+            <dd className="font-medium break-all text-ink">{p.source.domain}</dd>
             <dt className="text-slate-500">Jenis</dt>
             <dd>
               {TYPE_LABEL[p.source.type]}

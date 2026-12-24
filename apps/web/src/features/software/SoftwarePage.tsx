@@ -149,7 +149,7 @@ export function SoftwarePage() {
             <div key={it.id} className="flex flex-col justify-between card p-5">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-navy">{it.title}</span>
+                  <span className="font-semibold text-ink">{it.title}</span>
                   {it.installed ? (
                     <Badge tone="success">Terpasang {it.version ?? ''}</Badge>
                   ) : it.available ? (
@@ -165,7 +165,7 @@ export function SoftwarePage() {
                   </p>
                 )}
                 {it.conflict && !it.installed && (
-                  <p className="mt-1 text-xs text-warning">{it.conflict}</p>
+                  <p className="mt-1 text-xs text-warning-fg">{it.conflict}</p>
                 )}
               </div>
               {!it.installed && (
@@ -183,7 +183,7 @@ export function SoftwarePage() {
 
           <div className="card p-5 md:col-span-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-navy">PHP (FPM)</span>
+              <span className="font-semibold text-ink">PHP (FPM)</span>
               {s.php.repoInstalled ? (
                 <Badge tone="info">Repositori tambahan aktif</Badge>
               ) : (
@@ -262,7 +262,7 @@ export function SoftwarePage() {
 
           <div className="card p-5 md:col-span-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-navy">PostgreSQL</span>
+              <span className="font-semibold text-ink">PostgreSQL</span>
               {s.postgres.versions.some((v) => v.installed) ? (
                 <Badge tone="success">
                   Terpasang{' '}
@@ -307,7 +307,7 @@ export function SoftwarePage() {
         </div>
       )}
 
-      <h2 className="mt-8 text-lg font-semibold text-navy">Riwayat proses</h2>
+      <h2 className="mt-8 text-lg font-semibold text-ink">Riwayat proses</h2>
       <ul className="mt-2 divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
         {jobs.data?.items.length ? (
           jobs.data.items.map((j) => (

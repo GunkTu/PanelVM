@@ -89,7 +89,7 @@ function Panel({
   return (
     <section className="card p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-navy">
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-ink">
           <span
             aria-hidden="true"
             className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100"
@@ -99,7 +99,7 @@ function Panel({
           {title}
         </h2>
         {to && (
-          <Link to={to} className="text-xs font-medium text-info hover:underline">
+          <Link to={to} className="text-xs font-medium text-info-fg hover:underline">
             Lihat semua
           </Link>
         )}
@@ -121,7 +121,7 @@ function GaugeCard({
   return (
     <div className="card flex items-center gap-4 p-5">
       {percent === null ? (
-        <p className="h-24 w-24 shrink-0 text-center text-2xl leading-[6rem] font-semibold text-navy">
+        <p className="h-24 w-24 shrink-0 text-center text-2xl leading-[6rem] font-semibold text-ink">
           -
         </p>
       ) : (
@@ -359,14 +359,14 @@ export function OverviewPage() {
         {mods?.sites && (
           <Panel
             title="Situs web"
-            icon={<Globe className="h-4 w-4 text-navy" />}
+            icon={<Globe className="h-4 w-4 text-ink" />}
             to={`/vms/${vmId}/websites`}
           >
             {sites.isLoading ? (
               <Skeleton className="h-16" />
             ) : (
               <>
-                <p className="text-3xl font-semibold text-navy">{sites.data?.items.length ?? 0}</p>
+                <p className="text-3xl font-semibold text-ink">{sites.data?.items.length ?? 0}</p>
                 <p className="mt-1 text-xs text-slate-500">
                   {sites.data?.items.filter((s) => s.webServer === 'nginx').length ?? 0} Nginx ·{' '}
                   {sites.data?.items.filter((s) => s.webServer === 'apache').length ?? 0} Apache
@@ -389,7 +389,7 @@ export function OverviewPage() {
         {mods?.sites && (
           <Panel
             title="Aplikasi dan proses"
-            icon={<Rocket className="h-4 w-4 text-navy" />}
+            icon={<Rocket className="h-4 w-4 text-ink" />}
             to={`/vms/${vmId}/websites?tab=node`}
           >
             {tasks.isLoading ? (
@@ -398,15 +398,15 @@ export function OverviewPage() {
               <dl className="grid grid-cols-3 gap-2 text-center">
                 <div>
                   <dt className="text-xs text-slate-500">App</dt>
-                  <dd className="text-2xl font-semibold text-navy">{apps.length}</dd>
+                  <dd className="text-2xl font-semibold text-ink">{apps.length}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Worker</dt>
-                  <dd className="text-2xl font-semibold text-navy">{workers.length}</dd>
+                  <dd className="text-2xl font-semibold text-ink">{workers.length}</dd>
                 </div>
                 <div>
                   <dt className="text-xs text-slate-500">Cron</dt>
-                  <dd className="text-2xl font-semibold text-navy">{crons.length}</dd>
+                  <dd className="text-2xl font-semibold text-ink">{crons.length}</dd>
                 </div>
               </dl>
             )}
@@ -416,14 +416,14 @@ export function OverviewPage() {
         {mods?.sites && (
           <Panel
             title="Kunjungan 24 jam"
-            icon={<BarChart3 className="h-4 w-4 text-navy" />}
+            icon={<BarChart3 className="h-4 w-4 text-ink" />}
             to={`/vms/${vmId}/webstats`}
           >
             {stats.isLoading ? (
               <Skeleton className="h-16" />
             ) : (
               <>
-                <p className="text-3xl font-semibold text-navy">{num(totals?.views ?? 0)}</p>
+                <p className="text-3xl font-semibold text-ink">{num(totals?.views ?? 0)}</p>
                 <p className="mt-1 text-xs text-slate-500">tampilan halaman di semua situs</p>
                 {(stats.data?.domains.length ?? 0) > 0 && (
                   <ul className="mt-3 flex flex-col gap-1 text-sm">
@@ -433,7 +433,7 @@ export function OverviewPage() {
                       .map((d) => (
                         <li key={d.domain} className="flex items-center justify-between gap-2">
                           <span className="truncate">{d.domain}</span>
-                          <span className="font-medium text-navy">{num(d.views)}</span>
+                          <span className="font-medium text-ink">{num(d.views)}</span>
                         </li>
                       ))}
                   </ul>
@@ -447,7 +447,7 @@ export function OverviewPage() {
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
         {mods?.monitoring && (
           <section className="card p-4">
-            <h2 className="mb-2 text-sm font-semibold text-navy">
+            <h2 className="mb-2 text-sm font-semibold text-ink">
               Lalu lintas jaringan (1 jam terakhir)
             </h2>
             <TimeChart
@@ -464,7 +464,7 @@ export function OverviewPage() {
         )}
         {mods?.sites && (
           <section className="card p-4">
-            <h2 className="mb-2 text-sm font-semibold text-navy">
+            <h2 className="mb-2 text-sm font-semibold text-ink">
               Tampilan halaman (24 jam terakhir)
             </h2>
             <TimeChart
@@ -472,7 +472,9 @@ export function OverviewPage() {
               points={stats.data?.series ?? []}
               format={num}
               emptyText="Belum ada data kunjungan. Statistik dibaca dari access log situs."
-              series={[{ key: 'views', label: 'Tampilan halaman', color: '#0B1F4B', area: true }]}
+              series={[
+                { key: 'views', label: 'Tampilan halaman', color: 'var(--chart-ink)', area: true },
+              ]}
             />
           </section>
         )}
@@ -485,7 +487,7 @@ export function OverviewPage() {
               action={
                 <Link
                   to={`/vms/${vmId}/software`}
-                  className="text-xs font-medium text-info hover:underline"
+                  className="text-xs font-medium text-info-fg hover:underline"
                 >
                   Kelola
                 </Link>
@@ -525,7 +527,7 @@ export function OverviewPage() {
               <li key={t.key}>
                 <Link
                   to={`/vms/${vmId}/${t.to}`}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-navy transition-colors hover:border-navy hover:bg-slate-50"
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-ink transition-colors hover:border-navy hover:bg-slate-50"
                 >
                   <t.icon aria-hidden="true" className="h-4 w-4" />
                   {t.label}

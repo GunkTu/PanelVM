@@ -47,7 +47,7 @@ export function SetupTwoFactorPage() {
         title="Simpan recovery code"
         subtitle="Tiap kode hanya bisa dipakai sekali bila Anda kehilangan akses ke aplikasi autentikator. Kode ini tidak akan ditampilkan lagi."
       >
-        <ul className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm tracking-wide text-navy">
+        <ul className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-4 font-mono text-sm tracking-wide text-ink">
           {recovery.map((c) => (
             <li key={c}>{c}</li>
           ))}
@@ -88,7 +88,7 @@ export function SetupTwoFactorPage() {
       {setup.isLoading ? (
         <Skeleton className="mx-auto h-56 w-56" />
       ) : setup.error ? (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="text-sm text-error-fg">
           {setup.error.message}
         </p>
       ) : (

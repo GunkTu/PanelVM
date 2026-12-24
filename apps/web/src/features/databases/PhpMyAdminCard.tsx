@@ -75,7 +75,7 @@ export function PhpMyAdminCard({ vmId }: { vmId: string }) {
     <div className="card mt-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="font-semibold text-navy">phpMyAdmin</span>
+          <span className="font-semibold text-ink">phpMyAdmin</span>
           {s?.installed && (
             <span className="ml-2 text-sm text-slate-500">
               {s.version ? `v${s.version} · ` : ''}PHP {s.phpVersion}
@@ -107,7 +107,7 @@ export function PhpMyAdminCard({ vmId }: { vmId: string }) {
             >
               Perbarui
             </Button>
-            <Button variant="ghost" className="!text-error" onClick={() => setRemoving(true)}>
+            <Button variant="ghost" className="!text-error-fg" onClick={() => setRemoving(true)}>
               Hapus
             </Button>
           </div>
