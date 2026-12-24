@@ -33,6 +33,7 @@ const plan = (over: Partial<PullPlan> = {}): PullPlan => ({
     databases: ['toko_db', 'lain_db'],
     database: 'toko_db',
     tables: [],
+    paths: [{ path: 'storage/app', exists: true, files: 50, bytes: 1000, newestMs: 500 }],
   },
   compare: [
     { table: 'orders', aws: 130, home: 100, awsExact: true, homeExact: true },
@@ -151,7 +152,7 @@ describe('AwsPullDialog', () => {
     setup();
     await screen.findByText('orders');
     fireEvent.change(confirmBox(), { target: { value: 'toko.contoh.com' } });
-    const folders = screen.getByLabelText(/Folder yang ditarik/);
+    const folders = screen.getByLabelText(/Folder atau berkas yang ditarik/);
     for (const bad of ['../etc', '.env', 'vendor', 'storage/logs']) {
       fireEvent.change(folders, { target: { value: bad } });
       expect(screen.getByText(/ditolak/), bad).toBeTruthy();
@@ -162,7 +163,9 @@ describe('AwsPullDialog', () => {
   it('hanya database (folder dikosongkan), tanpa pembekuan: body mengikuti pilihan', async () => {
     const { spy, onStarted } = setup();
     await screen.findByText('orders');
-    fireEvent.change(screen.getByLabelText(/Folder yang ditarik/), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/Folder atau berkas yang ditarik/), {
+      target: { value: '' },
+    });
     fireEvent.click(screen.getByLabelText(/Bekukan situs di AWS/));
     fireEvent.change(confirmBox(), { target: { value: 'toko.contoh.com' } });
     fireEvent.click(submit());
@@ -191,7 +194,9 @@ describe('AwsPullDialog', () => {
     setup();
     await screen.findByText('orders');
     fireEvent.click(screen.getByLabelText(/Tarik database/));
-    fireEvent.change(screen.getByLabelText(/Folder yang ditarik/), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText(/Folder atau berkas yang ditarik/), {
+      target: { value: '' },
+    });
     fireEvent.change(confirmBox(), { target: { value: 'toko.contoh.com' } });
     expect((submit() as HTMLButtonElement).disabled).toBe(true);
   });
@@ -215,9 +220,63 @@ describe('AwsPullDialog', () => {
   });
 });
 
+describe('AwsPullDialog: situs tanpa database (data di berkas PHP)', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
+
+  const filePlan = (homeNewest: number | null = 1_000) =>
+    plan({
+      awsDb: null,
+      awsPaths: [
+        { path: 'data/store.php', exists: true, files: 1, bytes: 8000, newestMs: 2_000_000 },
+      ],
+      home: {
+        engine: null,
+        databases: [],
+        database: null,
+        tables: [],
+        paths: [
+          { path: 'data/store.php', exists: true, files: 1, bytes: 6000, newestMs: homeNewest },
+        ],
+      },
+      compare: [],
+      suggestion: { paths: [], sinceMs: null, sinceAt: null, database: null },
+      applied: { paths: ['data/store.php'], sinceMs: null },
+    });
+
+  it('tanpa database: tarik satu berkas, database dikirim null, perbandingan AWS vs CT tampil', async () => {
+    const { spy, onStarted } = setup(filePlan());
+    expect(await screen.findByText(/tidak punya database di AWS/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Tarik database/)).toBeNull();
+    expect(screen.getByText(/AWS: 1 berkas/)).toBeTruthy();
+    expect(screen.getByText(/CT: 1 berkas/)).toBeTruthy();
+    expect(screen.queryByText(/lebih baru/)).toBeNull(); // CT lebih lama dari AWS: tidak ada peringatan
+    fireEvent.change(confirmBox(), { target: { value: 'toko.contoh.com' } });
+    fireEvent.click(submit());
+    await waitFor(() => expect(onStarted).toHaveBeenCalled());
+    expect((postCall(spy)?.[1] as { body: Record<string, unknown> }).body).toMatchObject({
+      database: null,
+      paths: ['data/store.php'],
+    });
+  });
+
+  it('berkas di CT lebih baru daripada di AWS: peringatan merah bahwa perubahan itu akan hilang', async () => {
+    setup(filePlan(9_000_000));
+    expect(await screen.findByText(/lebih baru/)).toBeTruthy();
+    expect(screen.getByText(/versi CT akan tertimpa/)).toBeTruthy();
+  });
+
+  it('tanpa database dan tanpa folder: tombol tetap mati', async () => {
+    setup({ ...filePlan(), applied: { paths: [], sinceMs: null }, awsPaths: [] });
+    await screen.findByText(/tidak punya database di AWS/);
+    fireEvent.change(confirmBox(), { target: { value: 'toko.contoh.com' } });
+    expect((submit() as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('aturan folder tarik', () => {
   it('sama dengan aturan server', () => {
-    for (const ok of ['storage/app', 'public/uploads', 'a/b/c/d/e'])
+    for (const ok of ['storage/app', 'public/uploads', 'a/b/c/d/e', 'store.php', 'data/store.php'])
       expect(pullPathProblem(ok), ok).toBeNull();
     for (const bad of [
       '../x',

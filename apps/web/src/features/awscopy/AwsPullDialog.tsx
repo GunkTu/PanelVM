@@ -126,6 +126,11 @@ export function AwsPullDialog({
   const confirmOk = !!p && confirm.trim().toLowerCase() === p.source.domain.toLowerCase();
   const canSubmit = ready && (dbSelected || paths.length > 0) && !badPath && confirmOk;
 
+  // Berkas di CT yang lebih baru daripada berkas terbaru di AWS: tanda ada perubahan di rumah yang akan tertimpa.
+  const newerAtHome = (p?.awsPaths ?? []).flatMap((x) => {
+    const h = p?.home.paths.find((y) => y.path === x.path);
+    return h?.newestMs && x.newestMs && h.newestMs > x.newestMs + 1000 ? [{ aws: x, home: h }] : [];
+  });
   const diffs = (p?.compare ?? []).filter((c) => (c.aws ?? 0) !== (c.home ?? 0));
   const lost = (p?.compare ?? []).filter((c) => (c.home ?? 0) > (c.aws ?? 0));
 
@@ -262,7 +267,10 @@ export function AwsPullDialog({
                 )}
               </>
             ) : (
-              <p className="text-sm text-slate-500">Situs ini tidak punya database di AWS.</p>
+              <p className="text-sm text-slate-500">
+                Situs ini tidak punya database di AWS. Bila datanya disimpan di berkas (mis.
+                store.php), isi berkas itu di bawah.
+              </p>
             )}
 
             {pullDb && p.awsDb && dbName && (
@@ -329,14 +337,14 @@ export function AwsPullDialog({
           </fieldset>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-slate-700">Berkas unggahan client</legend>
+            <legend className="text-sm font-medium text-slate-700">Berkas dan folder data</legend>
             <Input
-              label="Folder yang ditarik (relatif ke folder situs)"
+              label="Folder atau berkas yang ditarik (relatif ke folder situs)"
               value={pathsText}
               onChange={(e) => setPathsDraft(e.target.value)}
-              placeholder="storage/app, public/uploads"
-              hint="Pisahkan dengan koma. Kosongkan bila hanya database. Folder cache, sesi, log, vendor, dan .env tidak bisa ditarik."
-              {...(badPath ? { error: `Folder "${badPath.x}" ditolak: ${badPath.why}.` } : {})}
+              placeholder="storage/app, data/store.php"
+              hint="Boleh folder atau satu berkas (mis. data/store.php). Relatif ke folder situs, bukan ke docroot (mis. public/data.php). Pisahkan dengan koma; kosongkan bila hanya database. Folder cache, sesi, log, vendor, dan .env tidak bisa ditarik."
+              {...(badPath ? { error: `"${badPath.x}" ditolak: ${badPath.why}.` } : {})}
             />
             {p.suggestion.sinceAt !== null && (
               <label className="flex items-start gap-2">
@@ -358,17 +366,40 @@ export function AwsPullDialog({
               </Button>
             )}
             {p.awsPaths.length > 0 && (
-              <ul className="space-y-0.5 text-sm text-slate-600">
-                {p.awsPaths.map((x) => (
-                  <li key={x.path}>
-                    <span className="font-mono text-xs">{x.path}</span>:{' '}
-                    {x.exists
-                      ? `${x.files.toLocaleString('id-ID')} berkas, ${formatBytes(x.bytes)}`
-                      : 'tidak ada di AWS'}
-                  </li>
-                ))}
+              <ul className="space-y-1 text-sm text-slate-600">
+                {p.awsPaths.map((x) => {
+                  const h = p.home.paths.find((y) => y.path === x.path);
+                  return (
+                    <li key={x.path}>
+                      <span className="font-mono text-xs">{x.path}</span>
+                      <br />
+                      <span className="text-xs">
+                        AWS:{' '}
+                        {x.exists
+                          ? `${x.files.toLocaleString('id-ID')} berkas, ${formatBytes(x.bytes)}${x.newestMs ? `, diubah ${formatTime(x.newestMs)}` : ''}`
+                          : 'tidak ada'}
+                        {' · '}CT:{' '}
+                        {h?.exists
+                          ? `${h.files.toLocaleString('id-ID')} berkas, ${formatBytes(h.bytes)}${h.newestMs ? `, diubah ${formatTime(h.newestMs)}` : ''}`
+                          : 'tidak ada'}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             )}
+            {newerAtHome.map(({ aws: x, home: h }) => (
+              <p
+                key={x.path}
+                role="alert"
+                className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-900"
+              >
+                Di CT, <span className="font-mono text-xs">{x.path}</span> lebih baru (
+                {formatTime(h.newestMs!)}) daripada di AWS ({formatTime(x.newestMs!)}). Bila
+                berkasnya bernama sama, versi CT akan tertimpa dan perubahan itu hilang. Pastikan
+                tidak ada data yang masuk ke rumah selama situs dilayani AWS.
+              </p>
+            ))}
           </fieldset>
 
           <label className="flex items-start gap-2">

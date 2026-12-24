@@ -62,6 +62,14 @@ export interface PullPlan {
     databases: string[];
     database: string | null;
     tables: AwsTable[];
+    /** Keadaan folder/berkas yang sama di CT (hanya baca), untuk dibandingkan dengan awsPaths. */
+    paths: {
+      path: string;
+      exists: boolean;
+      files: number;
+      bytes: number;
+      newestMs: number | null;
+    }[];
   };
   /** Perbandingan jumlah baris per tabel, urut dari selisih terbesar. */
   compare: {
@@ -195,6 +203,56 @@ async function envDbName(vm: VmRow, client: SshClient, src: Source): Promise<str
 }
 
 /**
+ * Ringkasan folder atau berkas di CT (jumlah berkas, ukuran, waktu ubah terbaru), hanya baca. Path berupa folder
+ * ATAU satu berkas (mis. store.php). `find` dijalankan dengan argv tetap; path sudah divalidasi dan folder situs
+ * berasal dari database panel (SAFE_ROOT_RE).
+ */
+async function homePathStats(
+  vm: VmRow,
+  client: SshClient,
+  src: Source,
+  paths: string[],
+): Promise<PullPlan['home']['paths']> {
+  const out: PullPlan['home']['paths'] = [];
+  for (const path of paths) {
+    let files = 0;
+    let bytes = 0;
+    let newest = 0;
+    let rest = '';
+    const onLine = (l: string) => {
+      const [t, s] = l.split(' ');
+      const ms = Math.round(Number.parseFloat(t ?? '') * 1000);
+      if (!Number.isFinite(ms)) return;
+      files += 1;
+      bytes += Number(s) || 0;
+      if (ms > newest) newest = ms;
+    };
+    const r = await execRemote(
+      client,
+      ['find', `${src.rootPath}/${path}`, '-type', 'f', '-printf', '%T@ %s\n'],
+      {
+        ...privOpts(vm),
+        timeoutMs: 60_000,
+        onStdout: (c) => {
+          const parts = (rest + c.toString('utf8')).split('\n');
+          rest = parts.pop() ?? '';
+          parts.forEach(onLine);
+        },
+      },
+    ).catch(() => null);
+    if (rest) onLine(rest);
+    out.push({
+      path,
+      exists: !!r && (r.code === 0 || files > 0),
+      files,
+      bytes,
+      newestMs: newest || null,
+    });
+  }
+  return out;
+}
+
+/**
  * Pratinjau "Tarik dari AWS": keadaan situs di AWS, keadaan database di CT, dan selisih jumlah baris per tabel.
  * Hanya baca di kedua sisi. Gagal menjangkau AWS tidak menggagalkan pratinjau.
  */
@@ -269,10 +327,21 @@ export async function planPull(ctx: Ctx, vm: VmRow, src: Source, q: PullQuery): 
   }
 
   // Sisi CT (hanya baca).
-  const home: PullPlan['home'] = { engine: null, databases: [], database: null, tables: [] };
+  const home: PullPlan['home'] = {
+    engine: null,
+    databases: [],
+    database: null,
+    tables: [],
+    paths: [],
+  };
   let suggestedDb: string | null = null;
+  const awsHasNoDb = aws.reachable && aws.siteExists && !aws.error && !awsDb;
+  // Situs tanpa database di AWS (mis. data hanya di berkas PHP) tidak perlu membaca database CT sama sekali:
+  // CT bahkan boleh tidak punya MySQL/MariaDB, dan itu bukan masalah.
   try {
     await withVm(ctx, vm, async (lease) => {
+      if (paths.length > 0) home.paths = await homePathStats(vm, lease.client, src, paths);
+      if (awsHasNoDb) return;
       const driver = new MysqlDriver(lease.client, privOpts(vm));
       const info = await driver.info();
       home.engine = {
@@ -309,8 +378,8 @@ export async function planPull(ctx: Ctx, vm: VmRow, src: Source, q: PullQuery): 
   } catch (e) {
     warnings.push(
       e instanceof AppError
-        ? `Database di CT tidak bisa dibaca: ${e.message}`
-        : 'Database di CT tidak bisa dibaca sekarang.',
+        ? `CT tidak bisa dibaca: ${e.message}`
+        : 'CT tidak bisa dibaca sekarang.',
     );
   }
 

@@ -34,6 +34,14 @@ export interface PullPlan {
     databases: string[];
     database: string | null;
     tables: { name: string; rows: number; rowsExact: boolean; bytes: number }[];
+    /** Keadaan folder/berkas yang sama di CT, untuk dibandingkan dengan awsPaths. */
+    paths: {
+      path: string;
+      exists: boolean;
+      files: number;
+      bytes: number;
+      newestMs: number | null;
+    }[];
   };
   compare: {
     table: string;

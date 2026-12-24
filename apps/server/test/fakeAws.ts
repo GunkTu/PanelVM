@@ -40,6 +40,8 @@ export interface FakePull {
   fault?: () => '' | 'sha' | 'bytes' | 'notrailer' | 'dump-fail' | 'tar-fail';
   /** Jumlah baris per tabel di AWS. */
   rows?: () => Record<string, number>;
+  /** Situs di AWS tidak punya database (data hanya di berkas PHP). */
+  noDb?: () => boolean;
 }
 
 export const DEFAULT_PULL_SQL =
@@ -197,6 +199,7 @@ export async function startFakeAws(opts: FakeAwsOptions = {}) {
                   return reply({ ok: false, code: 'SITUS_TIDAK_ADA', error: 'tidak ada' }, 1);
                 if (cmd === 'tarik-info') {
                   const rows = opts.pull?.rows?.() ?? { orders: 130, users: 12 };
+                  const noDb = opts.pull?.noDb?.() === true;
                   return reply(
                     {
                       ok: true,
@@ -205,18 +208,20 @@ export async function startFakeAws(opts: FakeAwsOptions = {}) {
                         exists: true,
                         active: (opts.activeSites?.() ?? []).includes(name),
                         frozen: frozen.has(name),
-                        db: {
-                          name: 'toko_db',
-                          engine: 'mariadb',
-                          version: '10.11.6',
-                          bytes: 123456,
-                          tables: Object.entries(rows).map(([t, n]) => ({
-                            name: t,
-                            rows: n,
-                            rows_exact: true,
-                            bytes: 16384,
-                          })),
-                        },
+                        db: noDb
+                          ? null
+                          : {
+                              name: 'toko_db',
+                              engine: 'mariadb',
+                              version: '10.11.6',
+                              bytes: 123456,
+                              tables: Object.entries(rows).map(([t, n]) => ({
+                                name: t,
+                                rows: n,
+                                rows_exact: true,
+                                bytes: 16384,
+                              })),
+                            },
                         paths: paths.map((p) => ({
                           path: p,
                           exists: true,
@@ -229,6 +234,8 @@ export async function startFakeAws(opts: FakeAwsOptions = {}) {
                     0,
                   );
                 }
+                if (m.db === true && opts.pull?.noDb?.() === true)
+                  return reply({ ok: false, code: 'DB_TIDAK_ADA', error: 'tidak ada database' }, 1);
                 manifests.push(m);
                 if (m.bekukan === true) frozen.add(name);
                 return reply(

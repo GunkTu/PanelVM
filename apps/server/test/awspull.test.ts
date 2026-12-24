@@ -23,6 +23,9 @@ const ct = {
   extractExit: 0,
   importExits: [] as number[], // kode keluar impor ke-N (bawaan 0)
   importCalls: 0,
+  noTools: false, // CT tanpa MySQL/MariaDB
+  tarList: 'storage/app/\nstorage/app/foto.jpg\nstorage/app/b.txt\n',
+  findOut: '1766000200.0000000000 8000\n',
 };
 const ctLog: string[] = [];
 let dumpSql = GOOD_SQL;
@@ -40,7 +43,8 @@ const fakeCt = await startFakeSsh({
     return 0;
   },
   execOut: (c, stdin) => {
-    if (c.includes('command -v')) return 'mariadb\nmariadb-dump\n';
+    if (c.includes('command -v')) return ct.noTools ? '' : 'mariadb\nmariadb-dump\n';
+    if (c.includes("'find'")) return ct.findOut;
     if (c.includes("'--version'"))
       return 'mariadb  Ver 15.1 Distrib 10.11.6-MariaDB, for debian-linux-gnu (x86_64)';
     if (c.includes("'mariadb'") && /information_schema\.schemata/.test(stdin))
@@ -53,8 +57,7 @@ const fakeCt = await startFakeSsh({
       return 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 100000000 1000 99000000 1% /\n';
     if (c.includes("'stat'"))
       return `${c.includes('.db.sql.gz') ? gzipSync(Buffer.from(dumpSql)).length : tarGz.length}\n`;
-    if (c.includes("'tar' '-tzf'"))
-      return 'storage/app/\nstorage/app/foto.jpg\nstorage/app/b.txt\n';
+    if (c.includes("'tar' '-tzf'")) return ct.tarList;
     if (c.includes("'gunzip' '-c'")) return dumpSql;
     if (c.includes("'mariadb-dump'")) return '-- cadangan CT\n';
     return '';
@@ -63,11 +66,17 @@ const fakeCt = await startFakeSsh({
 
 let awsActive: string[] = [];
 let awsFail: Record<string, string> = {};
+let awsNoDb = false;
 let awsFault: '' | 'sha' | 'bytes' | 'notrailer' | 'dump-fail' | 'tar-fail' = '';
 const aws: FakeAws = await startFakeAws({
   activeSites: () => awsActive,
   fail: () => awsFail,
-  pull: { dumpSql: () => dumpSql, tarBytes: () => tarGz, fault: () => awsFault },
+  pull: {
+    dumpSql: () => dumpSql,
+    tarBytes: () => tarGz,
+    fault: () => awsFault,
+    noDb: () => awsNoDb,
+  },
 });
 
 const built = await makeApp();
@@ -159,7 +168,11 @@ beforeEach(() => {
     extractExit: 0,
     importExits: [],
     importCalls: 0,
+    noTools: false,
+    tarList: 'storage/app/\nstorage/app/foto.jpg\nstorage/app/b.txt\n',
+    findOut: '1766000200.0000000000 8000\n',
   });
+  awsNoDb = false;
   dumpSql = GOOD_SQL;
   awsActive = [SITE];
   awsFail = {};
@@ -640,5 +653,73 @@ describe('penarikan', () => {
     expect(a.statusCode).toBe(202);
     expect(b.statusCode).toBe(409);
     await waitJob(a.json().id);
+  });
+});
+
+describe('situs tanpa database (data hanya di berkas PHP, mis. store.php)', () => {
+  const FILE = 'data/store.php';
+
+  it('pratinjau: berkas tunggal dibandingkan AWS vs CT; database CT tidak dibaca dan tidak ada peringatan palsu', async () => {
+    awsNoDb = true;
+    ct.noTools = true; // CT bahkan tidak punya MySQL/MariaDB
+    ct.findOut = '1766000200.5000000000 8000\n';
+    const r = await call(
+      app,
+      admin,
+      'GET',
+      `/api/vms/${vmId}/aws-pull/plan?kind=site&id=${siteId}&paths=${FILE}&since=0`,
+    );
+    expect(r.statusCode, r.body).toBe(200);
+    const p = r.json();
+    expect(p.awsDb).toBeNull();
+    expect(p.warnings).toEqual([]);
+    expect(p.home.database).toBeNull();
+    expect(p.home.paths).toEqual([
+      { path: FILE, exists: true, files: 1, bytes: 8000, newestMs: 1766000200500 },
+    ]);
+    expect(p.awsPaths[0]).toMatchObject({ path: FILE, exists: true });
+    expect(ctLog.some((c) => c.includes("'mariadb'"))).toBe(false); // database CT tidak disentuh
+    expect(ctHas("'find' '/var/www/toko.contoh.com/data/store.php'")).toBe(true);
+  });
+
+  it('tarik satu berkas tanpa database: berkas diekstrak ke folder situs; tanpa impor, cadangan, atau tarik-db', async () => {
+    awsNoDb = true;
+    ct.noTools = true;
+    ct.tarList = 'data/store.php\n';
+    const job = await pull({ database: null, paths: [FILE], since: null });
+    expect(job.status, job.log).toBe('succeeded');
+    expect(cmds()).toEqual([
+      'status',
+      'tarik-info',
+      'tarik-mulai',
+      'tarik-berkas',
+      'tarik-selesai',
+    ]);
+    expect(aws.manifests[0]).toMatchObject({ db: false, paths: [FILE], bekukan: true });
+    const extract = ctLog.find((c) => c.includes('runuser'))!;
+    expect(extract).toContain(`'${FILE}'`);
+    expect(extract).toContain(`'${ROOT}'`);
+    expect(ctLog.some(isImport)).toBe(false);
+    expect(ctHas('sebelum-tarik')).toBe(false);
+    expect(ctHas("'mariadb'")).toBe(false);
+    expect(job.log).toMatch(/1 entri berkas diterapkan/);
+  });
+
+  it('berkas di AWS tidak berubah sejak salinan: dilewati dengan jelas, bukan galat', async () => {
+    awsNoDb = true;
+    ct.tarList = ''; // arsip kosong: tidak ada yang lebih baru dari "since"
+    const job = await pull({ database: null, paths: [FILE], since: 1_766_000_000_000 });
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toMatch(/Tidak ada berkas baru/);
+    expect(ctHas('runuser')).toBe(false);
+  });
+
+  it('memilih database padahal AWS tidak punya: ditolak sebelum membekukan situs', async () => {
+    awsNoDb = true;
+    const job = await pull({ database: 'toko_db', paths: [FILE] });
+    expect(job.status).toBe('failed');
+    expect(job.log).toMatch(/tidak punya database di AWS/);
+    expect(cmds()).not.toContain('tarik-mulai');
+    expect(aws.frozen.size).toBe(0);
   });
 });

@@ -48,7 +48,7 @@ stdin:
 {"situs":"toko-contoh-com","paths":["storage/app","public/uploads"],"since":1766000000000}
 ```
 
-- `paths`: 0 sampai 10 path relatif ke folder situs di AWS. Tiap path: `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,4}$`, tanpa segmen `..` atau `.`.
+- `paths`: 0 sampai 10 path relatif ke folder situs di AWS. Tiap path adalah **folder ATAU satu berkas biasa** (mis. `storage/app` atau `data/store.php`; situs PHP sederhana sering menyimpan datanya di satu berkas seperti itu, tanpa database). Tiap path: `^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,4}$`, tanpa segmen `..` atau `.`.
 - `since`: epoch **milidetik** atau `null`. Bila diisi, hitungan berkas hanya untuk **berkas biasa dengan mtime >= since**.
 - Path yang dilarang (jawab `MANIFEST_SALAH`): path yang salah satu segmennya `.git`, `node_modules`, atau `vendor`; path yang segmen pertamanya diawali `.env`; dan path yang sama dengan atau berawalan `bootstrap/cache`, `storage/framework`, atau `storage/logs`. Aturan yang sama dipakai panel (kode di sisi panel menolaknya lebih dulu).
 
@@ -65,7 +65,8 @@ Balasan:
 
 - `db` bernilai `null` bila situs tidak punya database di AWS.
 - `tables`: paling banyak 500, urut dari yang terbesar. `rows` **tepat** (`COUNT(*)`) untuk tabel dengan ukuran data < 64 MB (`rows_exact: true`); untuk yang lebih besar boleh perkiraan dari `information_schema` (`rows_exact: false`).
-- `paths[]` mengikuti urutan permintaan. `exists:false` bila path tidak ada (jumlahnya 0). `newest_ms` = mtime berkas terbaru (atau `null`).
+- `paths[]` mengikuti urutan permintaan. `exists:false` bila path tidak ada (jumlahnya 0). `newest_ms` = mtime berkas terbaru (atau `null`). Untuk path yang berupa satu berkas: `files` = 1 (atau 0 bila `since` menyaringnya karena mtime-nya lebih lama), `bytes` = ukuran berkas itu, `newest_ms` = mtime-nya.
+- Situs tanpa database di AWS: `db: null`. `tarik-mulai` dengan `db:false` tetap berjalan normal.
 - Situs tidak ada: `{"ok":false,"code":"SITUS_TIDAK_ADA"}`.
 
 ### `tarik-mulai`
@@ -110,6 +111,7 @@ Balasan:
 
 - stdout hanya berisi **tar.gz**; stderr berisi trailer yang sama persis dengan `tarik-db`. Kode galat: `JOB_TIDAK_ADA`, `DATA_TIDAK_ADA` (job dibuat dengan `paths` kosong), `TAR_GAGAL`.
 - Arsip dibuat dari folder situs di AWS (`-C <folder situs>`), berisi **hanya** path yang diminta di `tarik-mulai`, dengan **nama anggota relatif persis seperti path yang diminta** (misalnya `storage/app/foto/a.jpg`; **tanpa awalan `./`** dan tanpa `/` di depan).
+- Bila path yang diminta adalah **satu berkas**, nama anggota arsip persis path itu (mis. `data/store.php`); bila `since` diisi dan mtime berkas lebih lama, arsip kosong yang valid (bukan galat). Berkas yang sedang ditulis aplikasi harus diarsipkan **setelah pembekuan** dan waktu tunggu permintaan berjalan (lihat "Pembekuan"), agar isinya utuh.
 - Hanya **berkas biasa dan direktori**. Symlink, hardlink, perangkat, FIFO, dan socket **dilewati** (tidak masuk arsip).
 - Bila `since` diisi: hanya berkas dengan mtime >= since (direktori induk boleh ikut). Bila `null`: semua berkas di path itu.
 - Tanpa pengaturan kepemilikan khusus (panel mengekstrak sebagai pengguna web di rumah). Tidak perlu menyimpan uid/gid.
@@ -149,7 +151,7 @@ Buat tes otomatis (atau skrip uji) untuk setiap butir, termasuk kasus gagal:
 3. **`tarik-info`**: tidak mengubah apa pun (bandingkan keadaan situs sebelum dan sesudah). `rows` tepat untuk tabel kecil. `since` benar-benar menyaring.
 4. **`tarik-mulai` + `bekukan:true`**: situs menjawab 503 (cek dengan `curl -H "Host: <domain>" http://127.0.0.1/`), worker berhenti, `status.sites[].frozen` bernilai true, dan keadaan itu bertahan setelah penerima dijalankan ulang.
 5. **`tarik-db`**: keluaran adalah gzip yang valid (`gunzip -t`); isinya satu database tanpa `USE` dan `CREATE DATABASE`; trailer `bytes` dan `sha256` cocok dengan `wc -c` dan `sha256sum` atas keluaran stdout; exit code 0. Simulasikan dump gagal (mis. database hilang): exit code bukan 0 dan trailer `ok:false`.
-6. **`tarik-berkas`**: nama anggota relatif tanpa `./`; symlink dan hardlink tidak ikut; `since` menyaring; sha256 cocok; path yang tidak ada menghasilkan arsip kosong yang valid (bukan galat).
+6. **`tarik-berkas`**: nama anggota relatif tanpa `./`; symlink dan hardlink tidak ikut; `since` menyaring; sha256 cocok; path yang tidak ada menghasilkan arsip kosong yang valid (bukan galat). Uji juga path yang berupa **satu berkas** (mis. `data/store.php`), dengan dan tanpa `since`, pada situs yang tidak punya database (`db: null`).
 7. **`tarik-batal`** melepas pembekuan dan idempotent; **`tarik-selesai`** mempertahankan pembekuan.
 8. **`SIBUK`**: `mulai` (salin) dan `tarik-mulai` untuk situs yang sama tidak bisa jalan bersamaan.
 9. **Perintah lama tidak berubah**: jalankan tes yang sudah ada.
