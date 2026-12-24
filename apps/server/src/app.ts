@@ -39,6 +39,7 @@ import { sweepBilling } from './modules/billing/service.js';
 import { taskRoutes } from './modules/tasks/routes.js';
 import { siteDbRoutes } from './modules/sites/dbsetup.js';
 import { siteRoutes } from './modules/sites/routes.js';
+import { awsCopyRoutes } from './modules/awscopy/routes.js';
 import { cloudflaredRoutes } from './modules/cloudflared/routes.js';
 import { softwareRoutes } from './modules/software/routes.js';
 import { databaseRoutes } from './modules/databases/routes.js';
@@ -198,6 +199,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
   databaseRoutes(app, ctx);
   softwareRoutes(app, ctx);
   cloudflaredRoutes(app, ctx);
+  awsCopyRoutes(app, ctx);
   siteRoutes(app, ctx);
   siteDbRoutes(app, ctx);
   taskRoutes(app, ctx);

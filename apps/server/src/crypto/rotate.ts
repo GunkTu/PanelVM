@@ -5,6 +5,7 @@ export interface RotateResult {
   vmKeys: number;
   totpSecrets: number;
   proxmoxTokens: number;
+  awsKeys: number;
 }
 
 /**
@@ -49,8 +50,20 @@ export function rotateMasterKey(db: Db, oldBox: SecretBox, newBox: SecretBox): R
       );
       proxmoxTokens += 1;
     }
+    let awsKeys = 0;
+    for (const r of db.prepare('SELECT id, ssh_private_key_enc AS enc FROM aws_target').all() as {
+      id: number;
+      enc: string;
+    }[]) {
+      const ctx = `aws.key:${r.id}`;
+      db.prepare('UPDATE aws_target SET ssh_private_key_enc = ? WHERE id = ?').run(
+        newBox.encrypt(oldBox.decrypt(r.enc, ctx), ctx),
+        r.id,
+      );
+      awsKeys += 1;
+    }
     db.prepare('DELETE FROM sessions').run();
     db.prepare('DELETE FROM known_devices').run();
-    return { vmKeys, totpSecrets, proxmoxTokens };
+    return { vmKeys, totpSecrets, proxmoxTokens, awsKeys };
   })();
 }

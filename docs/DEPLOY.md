@@ -197,3 +197,27 @@ Menu **Cloudflare Tunnel** (per VM, hak modul Aplikasi) membantu client meng-onl
 
 Jangan menjalankan `cloudflared service install` manual di VM yang sama; panel memakai layanan `cloudflared-panel` sendiri. "Matikan tunnel" menghentikan layanan dan menghapus token dari VM. **[belum diuji di VM nyata; perintah apt dan variabel TUNNEL_TOKEN mengikuti dokumentasi Cloudflare]**
 
+## Salin ke AWS (server cadangan)
+
+Tombol **Salin ke AWS** (menu Website, khusus admin) mengirim salinan sebuah situs (berkas, `.env`, database) ke server cadangan AWS sebelum server rumah dimatikan untuk perbaikan. Rancangan dan kontraknya ada di [RANCANGAN-SALIN-KE-AWS.md](RANCANGAN-SALIN-KE-AWS.md); skenario pemakaiannya di [SKENARIO-FAILOVER.md](SKENARIO-FAILOVER.md). **[belum diuji dengan penerima AWS dan CT nyata]**: seluruh alurnya diuji dengan penerima AWS dan CT tiruan (`test/awscopy.test.ts`).
+
+**Prasyarat**
+
+1. VM panel dan server AWS ada di tailnet Tailscale yang sama (VM panel butuh Tailscale; CT **tidak**).
+2. Penerima di AWS terpasang (proyek terpisah). Kunci SSH panel di sana harus berawalan `restrict,command="..."` agar hanya bisa menjalankan perintah kontrak (`status`, `mulai`, `kirim-berkas`, `kirim-env`, `kirim-db`, `terapkan`, `batal`).
+3. Admin > **Server AWS**: isi IP Tailscale AWS, simpan (panel membuat kunci ed25519), pasang public key-nya di AWS, **pindai host key** dan cocokkan fingerprint dengan `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` di AWS, setujui, lalu **Tes koneksi**.
+
+**Cara kerja**
+
+- Tombol ada di menu **Kelola** tiap situs (tab PHP) dan aplikasi Node.js. Dialog membaca situs di CT (hanya baca), menampilkan ukuran, peringatan, dan pilihan database (ikuti `.env`, pilih dari CT, siapkan di AWS tetapi isi data manual, atau tanpa database), lalu menjalankan job latar belakang: periksa AWS, baca situs, `mulai`, kirim berkas (tar.gz), `.env`, dump database (gzip), dan `terapkan`.
+- Data dialirkan CT, panel, lalu AWS tanpa disimpan di disk panel. Kegagalan di CT (tar atau dump gagal di tengah) diperiksa setelah aliran selesai dan membatalkan job (`batal`); `terapkan` tidak pernah dipanggil bila ada langkah yang gagal. Satu job per VM, jadi dua klik beruntun tidak membuat dua salinan.
+- Bila langkah database gagal, dialog menawarkan **Salin tanpa data database** dan **Unduh dump (.sql.gz)** (diimpor manual lewat menu Database di panel AWS).
+- Mode AWS `aktif` (sedang melayani pengunjung) menolak salinan. Pengalihan DNS tidak dilakukan dari panel ini.
+
+**Catatan implementasi (berbeda dari rancangan, sengaja)**
+
+- Koneksi ke AWS memakai pustaka `ssh2` (bukan proses `ssh`), dengan host key yang disetujui admin dan diperiksa tiap koneksi. Perintah dikirim polos tanpa kutip sesuai kontrak.
+- Dump database memakai driver database panel (klien/dump di CT sebagai root lewat socket), bukan kredensial dari `.env`: tidak ada password di argumen atau berkas sementara. Syaratnya database di CT bisa dikelola panel (lihat bagian Database manager). Bila tidak, pakai jalur manual. Kredensial `user/password` hanya dikirim bila admin mengisinya di dialog (untuk situs tanpa `.env`), tidak disimpan.
+- Hanya MySQL/MariaDB. PostgreSQL dan aplikasi Python belum didukung kontrak penerima; dialog memberi peringatan.
+- Kunci privat SSH AWS terenkripsi AES-256-GCM dan ikut `rotate-key`.
+

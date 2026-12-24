@@ -82,6 +82,7 @@ describe('rotasi master key', () => {
       vmKeys: 1,
       totpSecrets: 1,
       proxmoxTokens: 0,
+      awsKeys: 0,
     });
     const vm = db.prepare('SELECT ssh_private_key_enc AS e FROM vms').get() as { e: string };
     expect(newBox.decrypt(vm.e, 'vms.ssh_private_key:a')).toBe('KUNCI-A');

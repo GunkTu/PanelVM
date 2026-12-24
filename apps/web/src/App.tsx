@@ -5,6 +5,7 @@ import { AdminAnnouncementsPage } from './features/admin/AdminAnnouncementsPage'
 import { AdminAuditPage } from './features/admin/AdminAuditPage';
 import { AdminBillingPage } from './features/admin/AdminBillingPage';
 import { BillingPage } from './features/billing/BillingPage';
+import { AdminAwsPage } from './features/admin/AdminAwsPage';
 import { AdminMaintenancePage } from './features/admin/AdminMaintenancePage';
 import { AdminPreviewsPage } from './features/admin/AdminPreviewsPage';
 import { AdminProxmoxPage } from './features/admin/AdminProxmoxPage';
@@ -118,6 +119,14 @@ export function App() {
             element={
               <RequireAuth admin>
                 <AdminPreviewsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/aws"
+            element={
+              <RequireAuth admin>
+                <AdminAwsPage />
               </RequireAuth>
             }
           />

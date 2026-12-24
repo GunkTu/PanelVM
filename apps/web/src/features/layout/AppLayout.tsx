@@ -8,6 +8,7 @@ import {
   Construction,
   ChevronRight,
   Cloud,
+  CloudUpload,
   Database,
   Eye,
   FolderOpen,
@@ -85,6 +86,7 @@ const ADMIN_TITLES: Record<string, string> = {
   '/admin/audit': 'Audit Log',
   '/admin/previews': 'Preview Live',
   '/admin/proxmox': 'Proxmox',
+  '/admin/aws': 'Server AWS',
 };
 
 function NavGroup({
@@ -296,6 +298,7 @@ export function AppLayout() {
           { to: '/admin/billing', label: 'Sewa & Tagihan', icon: Wallet },
           { to: '/admin/previews', label: 'Preview Live', icon: Radio },
           { to: '/admin/proxmox', label: 'Proxmox', icon: Cloud },
+          { to: '/admin/aws', label: 'Server AWS', icon: CloudUpload },
           { to: '/admin/announcements', label: 'Pengumuman', icon: Megaphone },
           { to: '/admin/maintenance', label: 'Maintenance', icon: Construction },
           { to: '/admin/audit', label: 'Audit Log', icon: ScrollText },

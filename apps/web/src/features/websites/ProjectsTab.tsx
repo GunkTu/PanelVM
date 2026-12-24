@@ -1,5 +1,5 @@
-import { useMutation } from '@tanstack/react-query';
-import { ExternalLink, FileCode2, Hexagon, Plus } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { CloudUpload, ExternalLink, FileCode2, Hexagon, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -14,6 +14,10 @@ import {
 } from '../../components';
 import { api } from '../../lib/api';
 import type { Job } from '../../lib/types';
+import { useMe } from '../auth/AuthContext';
+import { AwsCopyDialog } from '../awscopy/AwsCopyDialog';
+import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
+import { useCopyStates } from '../awscopy/awsCopyApi';
 import { ContextMenu, type MenuItem } from '../files/ContextMenu';
 import { LogModal } from '../tasks/TasksPage';
 import {
@@ -40,6 +44,10 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
   const [delName, setDelName] = useState('');
   const [delFiles, setDelFiles] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  const qc = useQueryClient();
+  const isAdmin = useMe().user.role === 'admin';
+  const copyStates = useCopyStates(vmId, isAdmin && runtime === 'node');
+  const [awsTask, setAwsTask] = useState<Task | null>(null);
 
   const node = runtime === 'node';
   const Icon = node ? Hexagon : FileCode2;
@@ -78,6 +86,16 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
         ),
     },
     { key: 'log', label: 'Lihat log', onSelect: () => setLogTask(t) },
+    ...(isAdmin && node && t.domain
+      ? [
+          {
+            key: 'aws',
+            label: 'Salin ke AWS...',
+            icon: <CloudUpload className="h-4 w-4" />,
+            onSelect: () => setAwsTask(t),
+          },
+        ]
+      : []),
     {
       key: 'delete',
       label: 'Hapus proyek...',
@@ -106,7 +124,15 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
 
       {jobId && (
         <div className="mb-4 card p-5">
-          <JobLog vmId={vmId} jobId={jobId} onDone={() => void refresh()} />
+          <JobLog
+            vmId={vmId}
+            jobId={jobId}
+            onDone={(j) => {
+              if (j.kind === 'aws_copy')
+                void qc.invalidateQueries({ queryKey: ['aws-copy', vmId] });
+              void refresh();
+            }}
+          />
           <Button variant="ghost" className="mt-2" onClick={() => setJobId(null)}>
             Tutup log
           </Button>
@@ -160,6 +186,11 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
                 {t.workdir}
                 <span className="text-slate-400"> · {t.command}</span>
               </p>
+              {isAdmin && node && (
+                <AwsCopyStatus
+                  state={copyStates.data?.items.find((i) => i.kind === 'app' && i.id === t.id)}
+                />
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <Button
@@ -204,6 +235,18 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />
+      )}
+
+      {isAdmin && awsTask && (
+        <AwsCopyDialog
+          key={awsTask.id}
+          open
+          vmId={vmId}
+          kind="app"
+          id={awsTask.id}
+          onClose={() => setAwsTask(null)}
+          onStarted={(job) => setJobId(job.id)}
+        />
       )}
 
       <ProjectDialog

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ChevronDown,
+  CloudUpload,
   Database,
   FileText,
   Folder,
@@ -30,6 +31,10 @@ import {
 import { api } from '../../lib/api';
 import type { Job } from '../../lib/types';
 import { uploadRaw } from '../../lib/upload';
+import { useMe } from '../auth/AuthContext';
+import { AwsCopyDialog } from '../awscopy/AwsCopyDialog';
+import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
+import { useCopyStates } from '../awscopy/awsCopyApi';
 import { useVmId } from '../layout/useVmId';
 import { LaravelGuide } from './LaravelGuide';
 import { LaravelSetupDialog } from './LaravelSetupDialog';
@@ -119,6 +124,9 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobSite, setJobSite] = useState<Site | null>(null);
+  const isAdmin = useMe().user.role === 'admin';
+  const copyStates = useCopyStates(vmId, isAdmin);
+  const [awsSite, setAwsSite] = useState<Site | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ['sites', vmId] });
   const onErr = (e: Error) => toast.show('error', e.message);
   const phpChoice = form.phpVersion || options.data?.phpVersions[0] || '';
@@ -314,6 +322,16 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
       icon: <Database className="h-4 w-4" />,
       onSelect: () => setDialog({ kind: 'database', site: s }),
     },
+    ...(isAdmin
+      ? [
+          {
+            key: 'aws',
+            label: 'Salin ke AWS...',
+            icon: <CloudUpload className="h-4 w-4" />,
+            onSelect: () => setAwsSite(s),
+          },
+        ]
+      : []),
     ...(s.envPath
       ? [
           {
@@ -466,14 +484,16 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 )}
               </>
             }
-            onDone={(j) =>
+            onDone={(j) => {
+              if (j.kind === 'aws_copy')
+                void qc.invalidateQueries({ queryKey: ['aws-copy', vmId] });
               toast.show(
                 j.status === 'succeeded' ? 'success' : 'error',
                 j.status === 'succeeded'
                   ? `${j.title} selesai.`
                   : `${j.title} gagal. Baca log untuk penyebabnya.`,
-              )
-            }
+              );
+            }}
           />
           <Button variant="ghost" className="mt-2" onClick={() => setJobId(null)}>
             Tutup log
@@ -529,6 +549,11 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                   {s.docRootAuto ? '' : ' (dipilih)'}
                 </span>
               </p>
+              {isAdmin && (
+                <AwsCopyStatus
+                  state={copyStates.data?.items.find((i) => i.kind === 'site' && i.id === s.id)}
+                />
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <Button size="sm" onClick={() => setDialog({ kind: 'deploy', site: s })}>
@@ -973,6 +998,21 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
         }}
         onOpenDatabase={() => site && setDialog({ kind: 'database', site })}
       />
+
+      {isAdmin && awsSite && (
+        <AwsCopyDialog
+          key={awsSite.id}
+          open
+          vmId={vmId}
+          kind="site"
+          id={awsSite.id}
+          onClose={() => setAwsSite(null)}
+          onStarted={(job) => {
+            setJobSite(awsSite);
+            setJobId(job.id);
+          }}
+        />
+      )}
 
       <SiteDatabaseDialog
         key={dialog?.kind === 'database' ? dialog.site.id : 'closed'}
