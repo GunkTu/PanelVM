@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Globe,
   LayoutDashboard,
+  Network,
   Package,
   Rocket,
   Server,
@@ -135,6 +136,43 @@ function GaugeCard({
   );
 }
 
+/**
+ * Kecepatan jaringan saat ini. Sengaja bukan gauge persen: kapasitas jalur tidak diketahui, jadi tidak ada angka
+ * "penuh". (Gauge "beban terhadap inti" dulu ada di sini, tetapi di CT yang terbaca adalah load average host sehingga
+ * hampir selalu 100%; kondisi CPU yang sebenarnya ada di kartu CPU.)
+ */
+function NetCard({ net }: { net: { rxBps: number; txBps: number } | null }) {
+  return (
+    <div className="card flex items-center gap-4 p-5">
+      <span
+        aria-hidden="true"
+        className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500"
+      >
+        <Network className="h-7 w-7" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-slate-600">Jaringan</p>
+        {net ? (
+          <div className="mt-0.5 text-sm text-slate-600">
+            <p className="truncate">
+              <span aria-hidden="true">↓ </span>
+              <span className="sr-only">Masuk </span>
+              <span className="font-semibold text-ink">{rate(net.rxBps)}</span>
+            </p>
+            <p className="truncate">
+              <span aria-hidden="true">↑ </span>
+              <span className="sr-only">Keluar </span>
+              <span className="font-semibold text-ink">{rate(net.txBps)}</span>
+            </p>
+          </div>
+        ) : (
+          <p className="mt-0.5 truncate text-xs text-slate-500">Tidak ada data</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const TILES: { key: keyof Vm['modules']; to: string; label: string; icon: LucideIcon }[] = [
   { key: 'terminal', to: 'terminal', label: 'Terminal', icon: SquareTerminal },
   { key: 'files', to: 'files', label: 'File Manager', icon: FolderOpen },
@@ -197,7 +235,6 @@ export function OverviewPage() {
   const m = mon.data;
   const memPct = m && m.mem.totalBytes > 0 ? (m.mem.usedBytes / m.mem.totalBytes) * 100 : null;
   const root = m?.disks.find((d) => d.mount === '/') ?? m?.disks[0];
-  const loadPct = m ? Math.min(100, (m.load[0] / m.cpus) * 100) : null;
 
   const totals = stats.data && {
     views: stats.data.domains.reduce((s, d) => s + d.views, 0),
@@ -224,11 +261,6 @@ export function OverviewPage() {
     alerts.push({
       tone: 'warning',
       text: `Memori terpakai ${Math.round(memPct)}%. Pertimbangkan menambah RAM.`,
-    });
-  if (m && m.load[0] > m.cpus)
-    alerts.push({
-      tone: 'warning',
-      text: `Beban CPU (${m.load[0].toFixed(2)}) melebihi jumlah inti (${m.cpus}).`,
     });
   for (const t of bad)
     alerts.push({
@@ -319,11 +351,7 @@ export function OverviewPage() {
                     : 'Tidak ada data'
                 }
               />
-              <GaugeCard
-                label="Beban terhadap inti"
-                percent={loadPct}
-                sub={m ? `↓ ${rate(m.net.rxBps)} · ↑ ${rate(m.net.txBps)}` : 'Tidak ada data'}
-              />
+              <NetCard net={m?.net ?? null} />
             </>
           )}
         </div>

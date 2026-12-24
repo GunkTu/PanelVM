@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Badge,
   Gauge,
   PageHeader,
   ProgressBar,
@@ -310,13 +309,6 @@ export function MonitoringPage() {
                 <Clock aria-hidden="true" className="h-3.5 w-3.5" />
                 Menyala {uptimeText(data.uptimeSeconds)}
               </p>
-              {data.load[0] > data.cpus && (
-                <p className="mt-2">
-                  <Badge tone="warning" dot>
-                    Beban melebihi jumlah inti CPU
-                  </Badge>
-                </p>
-              )}
             </StatCard>
           </div>
 
