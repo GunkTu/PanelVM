@@ -7,9 +7,25 @@ const { Client, utils } = ssh2;
 
 const READY_TIMEOUT_MS = 10_000;
 
+const KEYGEN_ATTEMPTS = 10;
+
+/**
+ * ssh2 sesekali (sekitar 0,6% pada ssh2 1.17) menghasilkan kunci ed25519 yang tidak bisa dibaca
+ * lagi ("Malformed OpenSSH private key"). Kunci selalu diparse ulang dan dibuat lagi bila rusak,
+ * supaya kunci yang tidak berguna tidak pernah tersimpan atau dipasang ke VM.
+ */
 export function generateKeyPair(comment: string): { privateKey: string; publicKey: string } {
-  const pair = utils.generateKeyPairSync('ed25519', { comment });
-  return { privateKey: pair.private, publicKey: pair.public.trim() };
+  for (let attempt = 0; attempt < KEYGEN_ATTEMPTS; attempt++) {
+    const pair = utils.generateKeyPairSync('ed25519', { comment });
+    if (!(utils.parseKey(pair.private) instanceof Error)) {
+      return { privateKey: pair.private, publicKey: pair.public.trim() };
+    }
+  }
+  throw new AppError(
+    500,
+    'keygen_failed',
+    'Gagal membuat pasangan kunci SSH yang valid. Coba lagi; bila berulang, periksa log server dan versi pustaka ssh2.',
+  );
 }
 
 /** Format fingerprint sama dengan OpenSSH: "SHA256:" + base64 tanpa padding. */

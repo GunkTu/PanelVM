@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import ssh2 from 'ssh2';
+import { describe, expect, it, vi } from 'vitest';
 import { sanitizeMeta } from '../src/audit/index.js';
 import { SecretBox } from '../src/crypto/secrets.js';
 import { fingerprintOf, generateKeyPair } from '../src/ssh/connect.js';
@@ -44,5 +45,38 @@ describe('ssh util', () => {
     expect(k.publicKey.startsWith('ssh-ed25519 ')).toBe(true);
     expect(k.privateKey).toContain('PRIVATE KEY');
     expect(fingerprintOf(Buffer.from('abc'))).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/);
+  });
+
+  it('kunci yang dibuat selalu bisa dibaca kembali (ssh2 sesekali menghasilkan kunci rusak)', () => {
+    // Tanpa penyaringan, sekitar 0,6% kunci gagal diparse; 800 kali membuat kegagalan hampir pasti muncul.
+    for (let i = 0; i < 800; i++) {
+      const k = generateKeyPair('uji');
+      expect(ssh2.utils.parseKey(k.privateKey) instanceof Error).toBe(false);
+    }
+  });
+
+  it('membuat ulang kunci yang rusak, dan gagal dengan pesan jelas bila terus rusak', () => {
+    const real = ssh2.utils.generateKeyPairSync;
+    const bad = {
+      private: '-----BEGIN OPENSSH PRIVATE KEY-----\nrusak\n-----END OPENSSH PRIVATE KEY-----\n',
+      public: 'x',
+    };
+
+    const first = vi
+      .spyOn(ssh2.utils, 'generateKeyPairSync')
+      .mockImplementationOnce(() => bad as never)
+      .mockImplementationOnce(() => bad as never);
+    const k = generateKeyPair('uji');
+    expect(first).toHaveBeenCalledTimes(3);
+    expect(ssh2.utils.parseKey(k.privateKey) instanceof Error).toBe(false);
+    first.mockRestore();
+
+    const always = vi
+      .spyOn(ssh2.utils, 'generateKeyPairSync')
+      .mockImplementation(() => bad as never);
+    expect(() => generateKeyPair('uji')).toThrow(/pasangan kunci SSH yang valid/);
+    expect(always).toHaveBeenCalledTimes(10);
+    always.mockRestore();
+    expect(ssh2.utils.generateKeyPairSync).toBe(real);
   });
 });
