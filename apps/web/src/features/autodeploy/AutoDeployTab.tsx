@@ -1,62 +1,90 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, GitBranch, Rocket, Upload } from 'lucide-react';
+import { CheckCircle2, Rocket } from 'lucide-react';
 import { useState } from 'react';
 import {
   Badge,
   Button,
+  ButtonAnchor,
   ButtonLink,
   Card,
   Input,
   JobLog,
-  ProgressBar,
   QuotaMeter,
   SectionTitle,
   Skeleton,
   useToast,
 } from '../../components';
 import { api } from '../../lib/api';
-import { formatBytes } from '../../lib/format';
 import { uploadRaw } from '../../lib/upload';
 import { AutoDeployReview } from './AutoDeployReview';
 import {
-  gitProblem,
+  filesLink,
   nameProblem,
   resultTab,
+  type ProjectView,
   type SessionListItem,
   type SessionStarted,
   type SessionStatus,
   type SessionView,
 } from './autoDeployApi';
+import { PROJECTS_KEY, ProjectsPanel } from './ProjectsPanel';
+import { initialSource, SourcePicker, sourceStatus, type SourceValue } from './SourcePicker';
+import { UpdateReview } from './UpdateReview';
+import { UpdateStart } from './UpdateStart';
 
-const statusLabel: Record<SessionStatus, string> = {
-  staging: 'Menganalisis',
-  ready: 'Siap ditinjau',
-  failed: 'Gagal',
-  deploying: 'Deploy berjalan',
-  done: 'Selesai',
-};
+const statusLabel = (status: SessionStatus, update: boolean): string =>
+  ({
+    staging: 'Menganalisis',
+    ready: 'Siap ditinjau',
+    failed: 'Gagal',
+    deploying: update ? 'Pembaruan berjalan' : 'Deploy berjalan',
+    done: 'Selesai',
+  })[status];
 
 /**
  * Deploy Otomatis: cukup beri nama dan source (zip atau URL Git). Panel mengenali jenis proyeknya (Laravel, PHP,
  * statis, Node.js, Python), memeriksa dependensi yang perlu dipasang di VM, lalu men-deploy-nya setelah Anda
- * meninjau rencananya. Hasilnya muncul di tab Proyek biasa.
+ * meninjau rencananya. Proyek yang sudah ada bisa diperbarui dari sini (Perbarui) tanpa menimpa .env dan data.
  */
 export function AutoDeployTab({ vmId }: { vmId: string }) {
   const [sessionId, setSessionId] = useState<string | null>(null);
-  return sessionId ? (
-    <SessionPanel vmId={vmId} sessionId={sessionId} onExit={() => setSessionId(null)} />
-  ) : (
-    <NewSession vmId={vmId} onOpen={setSessionId} />
-  );
+  const [updating, setUpdating] = useState<ProjectView | null>(null);
+  if (sessionId)
+    return (
+      <SessionPanel
+        vmId={vmId}
+        sessionId={sessionId}
+        onExit={() => {
+          setSessionId(null);
+          setUpdating(null);
+        }}
+      />
+    );
+  if (updating)
+    return (
+      <UpdateStart
+        vmId={vmId}
+        project={updating}
+        onOpen={setSessionId}
+        onBack={() => setUpdating(null)}
+      />
+    );
+  return <NewSession vmId={vmId} onOpen={setSessionId} onUpdate={setUpdating} />;
 }
 
-function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => void }) {
+function NewSession({
+  vmId,
+  onOpen,
+  onUpdate,
+}: {
+  vmId: string;
+  onOpen: (id: string) => void;
+  onUpdate: (p: ProjectView) => void;
+}) {
   const toast = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState('');
-  const [mode, setMode] = useState<'zip' | 'git'>('zip');
-  const [file, setFile] = useState<File | null>(null);
-  const [git, setGit] = useState({ url: '', branch: 'main' });
+  const [source, setSource] = useState<SourceValue>(() => initialSource());
   const [progress, setProgress] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -82,12 +110,8 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
 
   const nameClean = name.trim();
   const nameBad = nameProblem(nameClean);
-  const zipBad =
-    mode === 'zip' && file && !/\.(zip|tar\.gz|tgz|tar)$/i.test(file.name)
-      ? 'Format didukung: .zip, .tar.gz, .tgz, .tar.'
-      : null;
-  const gitBad = mode === 'git' ? gitProblem(git.url, git.branch) : null;
-  const ready = !nameBad && (mode === 'zip' ? !!file && !zipBad : !gitBad);
+  const { ready: sourceReady } = sourceStatus(source);
+  const ready = !nameBad && sourceReady;
 
   const submit = async () => {
     setTouched(true);
@@ -95,18 +119,22 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
     setBusy(true);
     try {
       let started: SessionStarted;
-      if (mode === 'zip') {
-        const q = new URLSearchParams({ name: nameClean, filename: file!.name });
+      if (source.mode === 'zip') {
+        const q = new URLSearchParams({ name: nameClean, filename: source.file!.name });
         started = await uploadRaw<SessionStarted>(
           'POST',
           `/api/vms/${vmId}/autodeploy/upload?${q.toString()}`,
-          file!,
+          source.file!,
           setProgress,
         );
       } else {
         started = await api<SessionStarted>(`/api/vms/${vmId}/autodeploy/git`, {
           method: 'POST',
-          body: { name: nameClean, url: git.url.trim(), branch: git.branch.trim() },
+          body: {
+            name: nameClean,
+            url: source.git.url.trim(),
+            branch: source.git.branch.trim(),
+          },
         });
       }
       void qc.invalidateQueries({ queryKey: ['autodeploy-list', vmId] });
@@ -121,6 +149,8 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
 
   return (
     <div className="space-y-4">
+      <ProjectsPanel vmId={vmId} onUpdate={onUpdate} onOpen={onOpen} />
+
       <Card>
         <div className="flex items-start gap-3">
           <span className="rounded-xl bg-navy/10 p-2.5 text-ink" aria-hidden="true">
@@ -146,7 +176,7 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
           />
         )}
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+        <div className="mt-5 max-w-md">
           <Input
             label="Nama proyek"
             value={name}
@@ -156,78 +186,15 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
             hint="Huruf kecil, angka, dan tanda minus. Dipakai sebagai nama layanan bila proyek Node.js/Python."
             autoComplete="off"
           />
-          <div>
-            <p className="mb-1.5 text-sm font-medium text-slate-700">Sumber source code</p>
-            <div className="inline-flex gap-1 rounded-xl bg-slate-200/60 p-1" role="group">
-              {(
-                [
-                  ['zip', 'Unggah arsip', <Upload key="u" className="h-4 w-4" />],
-                  ['git', 'Dari Git', <GitBranch key="g" className="h-4 w-4" />],
-                ] as const
-              ).map(([k, label, icon]) => (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={mode === k}
-                  onClick={() => setMode(k)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-all ${mode === k ? 'bg-surface text-ink shadow-(--shadow-card)' : 'text-slate-600 hover:text-ink'}`}
-                >
-                  {icon}
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
 
-        <div className="mt-4">
-          {mode === 'zip' ? (
-            <div>
-              <label className="text-sm font-medium text-slate-700" htmlFor="autodeploy-file">
-                Arsip source code
-              </label>
-              <input
-                id="autodeploy-file"
-                type="file"
-                accept=".zip,.tar,.tgz,.gz"
-                className="mt-1.5 block w-full text-sm"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              />
-              <p className="mt-1.5 text-sm text-slate-500">
-                .zip, .tar.gz, .tgz, atau .tar. Folder vendor dan node_modules tidak perlu
-                disertakan (dipasang ulang otomatis). Berkas .env di arsip tidak disalin.
-                {file ? ` Terpilih: ${file.name} (${formatBytes(file.size)}).` : ''}
-              </p>
-              {(zipBad || (touched && !file)) && (
-                <p role="alert" className="mt-1 text-sm text-error-fg">
-                  {zipBad ?? 'Pilih arsip source code terlebih dulu.'}
-                </p>
-              )}
-              {progress !== null && (
-                <div className="mt-2">
-                  <ProgressBar solid percent={progress} label="Kemajuan unggah" />
-                  <p className="mt-1 text-xs text-slate-500">Mengunggah {progress}%</p>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-              <Input
-                label="URL repositori (https)"
-                value={git.url}
-                onChange={(e) => setGit((g) => ({ ...g, url: e.target.value }))}
-                placeholder="https://github.com/user/repo.git"
-                error={touched && gitBad ? gitBad : undefined}
-                hint="Hanya repositori publik tanpa kredensial. Repositori privat: unggah arsip."
-              />
-              <Input
-                label="Branch"
-                value={git.branch}
-                onChange={(e) => setGit((g) => ({ ...g, branch: e.target.value }))}
-              />
-            </div>
-          )}
-        </div>
+        <SourcePicker
+          className="mt-4"
+          value={source}
+          onChange={setSource}
+          touched={touched}
+          progress={progress}
+        />
 
         <div className="mt-5">
           <Button loading={busy} disabled={touched && !ready} onClick={() => void submit()}>
@@ -244,8 +211,9 @@ function NewSession({ vmId, onOpen }: { vmId: string; onOpen: (id: string) => vo
             {open.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-3 py-2">
                 <span className="font-medium text-ink">{s.name}</span>
+                {s.update && <Badge tone="neutral">Pembaruan</Badge>}
                 <Badge tone={s.status === 'ready' ? 'info' : 'neutral'} dot>
-                  {statusLabel[s.status]}
+                  {statusLabel(s.status, !!s.update)}
                 </Badge>
                 {s.label && <span className="text-sm text-slate-500">{s.label}</span>}
                 <span className="ml-auto flex gap-2">
@@ -302,7 +270,11 @@ function SessionPanel({
     },
     onError: (e: Error) => toast.show('error', e.message),
   });
-  const refresh = () => void qc.invalidateQueries({ queryKey: key });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    // Pembaruan mengubah "diperbarui terakhir" dan daftar berkas yang dilindungi pada proyek.
+    void qc.invalidateQueries({ queryKey: PROJECTS_KEY(vmId) });
+  };
 
   if (q.isLoading) return <Skeleton className="h-40" />;
   if (q.error || !q.data)
@@ -319,12 +291,15 @@ function SessionPanel({
     );
 
   const s = q.data.session;
+  const target = s.target ?? null;
   const jobId = s.status === 'staging' ? s.jobId : (s.deployJobId ?? s.jobId);
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold text-ink">{s.name}</h2>
+        <h2 className="text-lg font-semibold text-ink">
+          {target ? `Perbarui ${target.name}` : s.name}
+        </h2>
         <Badge
           tone={
             s.status === 'done'
@@ -337,22 +312,31 @@ function SessionPanel({
           }
           dot
         >
-          {statusLabel[s.status]}
+          {statusLabel(s.status, !!target)}
         </Badge>
         {(s.status === 'done' || s.status === 'failed') && (
           <Button size="sm" variant="ghost" className="ml-auto" onClick={onExit}>
-            Deploy proyek lain
+            {target ? 'Kembali ke daftar proyek' : 'Deploy proyek lain'}
           </Button>
         )}
       </div>
 
       {s.status === 'ready' && s.analysis ? (
-        <AutoDeployReview
-          vmId={vmId}
-          session={s}
-          discarding={discard.isPending}
-          onDiscard={() => discard.mutate()}
-        />
+        target ? (
+          <UpdateReview
+            vmId={vmId}
+            session={s}
+            discarding={discard.isPending}
+            onDiscard={() => discard.mutate()}
+          />
+        ) : (
+          <AutoDeployReview
+            vmId={vmId}
+            session={s}
+            discarding={discard.isPending}
+            onDiscard={() => discard.mutate()}
+          />
+        )
       ) : (
         <>
           {s.status === 'failed' && (
@@ -362,15 +346,63 @@ function SessionPanel({
             >
               <p className="font-semibold">Gagal</p>
               <p className="mt-1">{s.error ?? 'Proses gagal. Lihat log di bawah.'}</p>
-              {s.result && (
+              {target ? (
                 <p className="mt-2">
-                  {s.result.domain ?? s.result.name} sudah terdaftar di panel. Perbaiki lewat
-                  halaman Situs Web atau Proyek, atau hapus lalu ulangi dari awal.
+                  Proyek {target.name} belum diubah sama sekali. Perbaiki penyebabnya (mis. URL atau
+                  arsip), lalu ulangi dari daftar proyek.
                 </p>
+              ) : (
+                s.result && (
+                  <p className="mt-2">
+                    {s.result.domain ?? s.result.name} sudah terdaftar di panel. Perbaiki lewat
+                    halaman Situs Web atau Proyek, atau hapus lalu ulangi dari awal.
+                  </p>
+                )
               )}
             </div>
           )}
-          {s.status === 'done' && (
+          {s.status === 'done' && target && (
+            <Card>
+              <div className="flex items-start gap-3">
+                <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 text-success-fg" />
+                <div className="min-w-0">
+                  <p className="font-semibold text-ink">Pembaruan selesai</p>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {target.name} sekarang memakai versi baru
+                    {s.analysis ? `: ${s.analysis.label}` : ''}. Buka situsnya dan periksa hasilnya.
+                    Ada yang kurang? Edit berkasnya langsung di File Manager, atau jalankan Perbarui
+                    lagi dengan versi yang diperbaiki.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {s.result?.domain && (
+                      <ButtonAnchor
+                        size="sm"
+                        variant="secondary"
+                        href={`http://${s.result.domain}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Buka situs
+                      </ButtonAnchor>
+                    )}
+                    <ButtonLink size="sm" variant="ghost" to={filesLink(vmId, target.path)}>
+                      Buka folder di File Manager
+                    </ButtonLink>
+                    {target.envPath && (
+                      <ButtonLink
+                        size="sm"
+                        variant="ghost"
+                        to={filesLink(vmId, target.path, target.envPath)}
+                      >
+                        Edit .env
+                      </ButtonLink>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
+          {s.status === 'done' && !target && (
             <Card>
               <div className="flex items-start gap-3">
                 <CheckCircle2 aria-hidden="true" className="mt-0.5 h-5 w-5 text-success-fg" />
@@ -385,7 +417,8 @@ function SessionPanel({
                         : '.'}{' '}
                     {s.result?.main &&
                       'Karena jadi situs utama, situs ini juga terbuka lewat IP VM (http://IP-VM). '}
-                    Kelola, edit .env, atau lihat lognya dari tab proyeknya.
+                    Kelola, edit .env, atau lihat lognya dari tab proyeknya. Versi barunya nanti
+                    bisa dipasang lewat tombol Perbarui di daftar proyek.
                   </p>
                   {s.analysis && (
                     <ButtonLink
@@ -403,7 +436,9 @@ function SessionPanel({
           )}
           {s.status === 'staging' && (
             <p className="text-sm text-slate-600">
-              Mengambil source dan membaca isinya. Ini hanya membaca; belum ada yang dipasang.
+              {target
+                ? 'Mengambil versi baru dan membaca isinya. Ini hanya membaca; proyek Anda belum diubah.'
+                : 'Mengambil source dan membaca isinya. Ini hanya membaca; belum ada yang dipasang.'}
             </p>
           )}
           {jobId && (

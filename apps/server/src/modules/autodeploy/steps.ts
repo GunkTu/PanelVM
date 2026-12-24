@@ -31,6 +31,7 @@ import {
   type SiteKind,
 } from '../sites/nginx.js';
 import { WEB_SERVERS, type WebServer } from '../sites/webserver.js';
+import type { Analysis } from './detect.js';
 import {
   expandCommand,
   proxyConf,
@@ -49,8 +50,8 @@ export const stageDirOf = (id: string): string => `/var/www/.panel-autodeploy-${
  * Pengecualian saat menyalin source (tar --exclude, hanya dari daftar tetap ini). .env tidak disalin karena sering
  * berisi rahasia mesin pengembang; dependensi dipasang ulang di VM.
  */
-const PHP_EXCLUDES = ['./.git', './.env', './node_modules'];
-const APP_EXCLUDES = ['./.env', './node_modules', './venv', './.venv', './__pycache__'];
+export const PHP_EXCLUDES = ['./.git', './.env', './node_modules'];
+export const APP_EXCLUDES = ['./.env', './node_modules', './venv', './.venv', './__pycache__'];
 
 /** Jalankan argv sebagai www-data di folder proyek (HOME di dalam folder proyek). */
 export function runAsWww(
@@ -232,6 +233,29 @@ export interface PhpFinishInput {
   optimize: boolean;
 }
 
+/** Build aset frontend (Vite/Mix) sebagai www-data lalu bersihkan node_modules dan folder sementara. */
+export function frontendBuildSteps(root: string): Step[] {
+  return [
+    stepOwner(root),
+    { title: 'Siapkan folder home untuk build', argv: ['mkdir', '-p', '--', `${root}/.home`] },
+    {
+      title: 'Atur pemilik folder home',
+      argv: ['chown', 'www-data:www-data', '--', `${root}/.home`],
+    },
+    runAsWww(root, 'Pasang dependensi frontend (npm)', [
+      'sh',
+      '-c',
+      '[ -f package-lock.json ] && exec npm ci --no-audit --no-fund; exec npm install --no-audit --no-fund',
+    ]),
+    runAsWww(root, 'Build aset frontend: npm run build', ['npm', 'run', 'build']),
+    {
+      title: 'Hapus node_modules dan folder sementara build',
+      argv: ['rm', '-rf', '--', `${root}/node_modules`, `${root}/.home`],
+      tolerateFail: true,
+    },
+  ];
+}
+
 /** Composer, build frontend, artisan, izin file, dan muat ulang PHP-FPM, dalam urutan yang benar. */
 export function phpFinishSteps(i: PhpFinishInput): Step[] {
   const root = siteRoot(i.domain);
@@ -239,27 +263,7 @@ export function phpFinishSteps(i: PhpFinishInput): Step[] {
   const laravel = i.kind === 'laravel';
   const steps: Step[] = [];
   if (i.composer) steps.push(stepComposerInstall(root, v));
-  if (i.frontendBuild) {
-    steps.push(
-      stepOwner(root),
-      { title: 'Siapkan folder home untuk build', argv: ['mkdir', '-p', '--', `${root}/.home`] },
-      {
-        title: 'Atur pemilik folder home',
-        argv: ['chown', 'www-data:www-data', '--', `${root}/.home`],
-      },
-      runAsWww(root, 'Pasang dependensi frontend (npm)', [
-        'sh',
-        '-c',
-        '[ -f package-lock.json ] && exec npm ci --no-audit --no-fund; exec npm install --no-audit --no-fund',
-      ]),
-      runAsWww(root, 'Build aset frontend: npm run build', ['npm', 'run', 'build']),
-      {
-        title: 'Hapus node_modules dan folder sementara build',
-        argv: ['rm', '-rf', '--', `${root}/node_modules`, `${root}/.home`],
-        tolerateFail: true,
-      },
-    );
-  }
+  if (i.frontendBuild) steps.push(...frontendBuildSteps(root));
   if (laravel) {
     steps.push(stepKeyGenerate(root, v), stepStorageLink(root, v));
     if (i.sqlite)
@@ -326,6 +330,25 @@ export function staticBuildSteps(i: StaticBuildInput): Step[] {
 // ---------------------------------------------------------------------------------------------
 // Aplikasi Node.js / Python (service systemd + reverse proxy Nginx)
 // ---------------------------------------------------------------------------------------------
+
+/**
+ * Perintah setup aplikasi Node/Python hasil analisis: pasang dependensi (dan build bila ada). Disimpan di baris
+ * proyek supaya "Pasang ulang" dan pembaruan memakai perintah yang sama.
+ */
+export function appSetupCommands(a: Analysis): string[] {
+  const pipBase = 'venv/bin/pip install --no-input --disable-pip-version-check';
+  if (a.family === 'node-server' && a.node)
+    return [
+      a.node.install === 'ci' ? 'npm ci --no-audit --no-fund' : 'npm install --no-audit --no-fund',
+      ...(a.node.hasBuild ? ['npm run build'] : []),
+    ];
+  if (a.family === 'python' && a.python)
+    return [
+      a.python.install === 'requirements' ? `${pipBase} -r requirements.txt` : `${pipBase} .`,
+      ...a.python.extraPackages.map((pkg) => `${pipBase} ${pkg}`),
+    ];
+  return [];
+}
 
 export interface AppInput {
   name: string;

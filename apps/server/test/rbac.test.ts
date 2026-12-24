@@ -301,6 +301,12 @@ describe('otorisasi modul Fase 2 (matriks IDOR, tanpa VM nyata)', () => {
     ['POST', 'autodeploy/0123456789ab/plan'],
     ['POST', 'autodeploy/0123456789ab/start'],
     ['POST', 'autodeploy/0123456789ab/discard'],
+    ['GET', 'autodeploy/projects'],
+    ['POST', `autodeploy/projects/site-${fakeSite}/upload?filename=a.zip`],
+    ['POST', `autodeploy/projects/site-${fakeSite}/git`],
+    ['POST', `autodeploy/projects/app-${fakeSite}/git`],
+    ['POST', 'autodeploy/0123456789ab/update-plan'],
+    ['POST', 'autodeploy/0123456789ab/update-start'],
   ];
 
   const hit = (c: Client, method: string, vm: string, path: string) =>

@@ -14,8 +14,6 @@ import {
 import { selectClass } from '../../components/Input';
 import { api } from '../../lib/api';
 import {
-  depLabel,
-  depTone,
   domainProblem,
   envProblem,
   isSecretKey,
@@ -24,6 +22,7 @@ import {
   type SessionStarted,
   type SessionView,
 } from './autoDeployApi';
+import { BlockersBox, DepsCard, WarningsBox } from './ReviewParts';
 
 /** Nilai yang baru dipakai setelah berhenti berubah sesaat (menghindari satu permintaan per ketukan). */
 function useDebounced<T>(value: T, ms: number): T {
@@ -383,69 +382,11 @@ export function AutoDeployReview({
         )}
       </Card>
 
-      {plan && (
-        <Card>
-          <SectionTitle>Dependensi di VM ini{data ? ` (${data.os})` : ''}</SectionTitle>
-          {plan.deps.length === 0 ? (
-            <p className="text-sm text-slate-500">Tidak ada dependensi yang perlu diperiksa.</p>
-          ) : (
-            <ul className="divide-y divide-slate-200">
-              {plan.deps.map((d) => (
-                <li
-                  key={d.id}
-                  className="grid items-center gap-x-3 gap-y-1 py-2 sm:grid-cols-[16rem_7.5rem_1fr]"
-                >
-                  <span className="font-medium text-ink">{d.label}</span>
-                  <span>
-                    <Badge tone={depTone[d.state]} dot>
-                      {depLabel[d.state]}
-                    </Badge>
-                  </span>
-                  <span className="text-sm text-slate-500">{d.detail}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {plan.steps.length > 0 && (
-            <>
-              <p className="mt-4 mb-1 text-sm font-medium text-slate-700">Yang akan dikerjakan</p>
-              <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
-                {plan.steps.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ol>
-            </>
-          )}
-        </Card>
-      )}
+      {plan && <DepsCard deps={plan.deps} steps={plan.steps} os={data?.os} />}
 
-      {(plan?.warnings ?? analysis.warnings).length > 0 && (
-        <div
-          role="status"
-          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
-        >
-          <p className="font-semibold">Perhatian</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {(plan?.warnings ?? analysis.warnings).map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <WarningsBox items={plan?.warnings ?? analysis.warnings} />
 
-      {blockers.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"
-        >
-          <p className="font-semibold">Belum bisa di-deploy</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {blockers.map((b) => (
-              <li key={b}>{b}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <BlockersBox title="Belum bisa di-deploy" items={blockers} />
 
       <div className="flex flex-wrap items-center gap-2">
         <Button loading={start.isPending} disabled={!canStart} onClick={() => start.mutate()}>

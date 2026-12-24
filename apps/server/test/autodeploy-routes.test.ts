@@ -401,6 +401,15 @@ describe('deploy Laravel', () => {
       webServer: 'nginx',
     });
 
+    // sumber Git ikut tersimpan di baris situs supaya formulir "Perbarui" nanti terisi otomatis
+    expect(
+      ctx.db
+        .prepare(
+          'SELECT git_url, git_branch, keep_paths, updated_at FROM sites WHERE vm_id = ? AND domain = ?',
+        )
+        .get(vmId, 'blog.contoh.com'),
+    ).toEqual({ git_url: GIT, git_branch: 'main', keep_paths: null, updated_at: null });
+
     const s = (await call(app, owner, 'GET', url(`/${id}`))).json().session;
     expect(s.status).toBe('done');
     expect(s.result).toMatchObject({ kind: 'site', domain: 'blog.contoh.com' });

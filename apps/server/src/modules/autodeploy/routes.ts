@@ -54,7 +54,9 @@ import {
   type DeployPlan,
   type VmState,
 } from './plan.js';
+import { registerUpdateRoutes } from './update-routes.js';
 import {
+  appSetupCommands,
   appSteps,
   phpFinishSteps,
   siteCopySteps,
@@ -75,9 +77,22 @@ const idParams = z.object({
 const SESSION_TTL_MS = 2 * 60 * 60_000;
 const MAX_SESSIONS_PER_USER_VM = 5;
 
-type Status = 'staging' | 'ready' | 'failed' | 'deploying' | 'done';
+export type SessionStatus = 'staging' | 'ready' | 'failed' | 'deploying' | 'done';
+type Status = SessionStatus;
 
-interface Session {
+/** Proyek terdaftar yang sedang diperbarui oleh sesi ini (sesi "Perbarui"); sesi deploy baru tidak punya target. */
+export interface SessionTarget {
+  ref: string;
+  kind: 'site' | 'app';
+  id: string;
+  name: string;
+  label: string;
+  /** Folder proyek dan berkas .env di VM (untuk tautan File Manager di UI). */
+  path: string;
+  envPath: string | null;
+}
+
+export interface Session {
   id: string;
   userId: string;
   vmId: string;
@@ -93,6 +108,8 @@ interface Session {
   deployJobId: string | null;
   /** Sudah ada situs/proyek yang dibuat oleh deploy ini (percobaan ulang otomatis tidak aman lagi). */
   created: boolean;
+  /** Proyek yang diperbarui; null = deploy baru. */
+  target: SessionTarget | null;
   result: {
     kind: 'site' | 'app';
     id: string;
@@ -182,6 +199,50 @@ const publicAnalysis = (a: Analysis) => ({
     : null,
 });
 
+/** Perkakas sesi yang dibagi ke rute pembaruan (update-routes.ts) supaya satu penyimpanan sesi dipakai bersama. */
+export interface SessionKit {
+  sessions: Map<string, Session>;
+  maxBytes: number;
+  access: (req: FastifyRequest) => { vm: VmRow; userId: string };
+  canUse: (req: FastifyRequest, vm: VmRow, module: VmModule) => boolean;
+  rec: (
+    req: FastifyRequest,
+    vm: VmRow,
+    userId: string,
+    action: string,
+    target: string,
+    result?: 'ok' | 'fail',
+    meta?: Record<string, unknown>,
+  ) => void;
+  exec: (
+    vm: VmRow,
+    lease: Lease,
+    argv: string[],
+    extra?: { stdin?: string; timeoutMs?: number; maxBytes?: number },
+  ) => Promise<ExecResult>;
+  getSession: (req: FastifyRequest, vm: VmRow, userId: string) => Session;
+  publicSession: (s: Session) => unknown;
+  removeStage: (vm: VmRow, stage: string) => Promise<void>;
+  beginUpload: (
+    req: FastifyRequest,
+    vm: VmRow,
+    userId: string,
+    name: string,
+    filename: string,
+    target: SessionTarget | null,
+  ) => Promise<unknown>;
+  beginGit: (
+    req: FastifyRequest,
+    vm: VmRow,
+    userId: string,
+    name: string,
+    url: string,
+    branchName: string,
+    target: SessionTarget | null,
+  ) => unknown;
+  userMessage: (e: unknown) => string;
+}
+
 export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
   const { db, audit } = ctx;
   const maxBytes = ctx.env.MAX_UPLOAD_MB * 1024 * 1024;
@@ -247,6 +308,16 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     analysis: s.analysis ? publicAnalysis(s.analysis) : null,
     result: s.result,
     created: s.created,
+    target: s.target
+      ? {
+          ref: s.target.ref,
+          kind: s.target.kind,
+          name: s.target.name,
+          label: s.target.label,
+          path: s.target.path,
+          envPath: s.target.envPath,
+        }
+      : null,
   });
 
   /** Hapus folder staging di VM (hanya yang namanya cocok pola buatan panel). Best effort. */
@@ -281,6 +352,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     userId: string,
     name: string,
     source: Session['source'],
+    target: SessionTarget | null = null,
   ): Session => {
     // Hanya sesi yang masih memegang berkas sementara di VM yang dihitung; yang selesai atau gagal tidak.
     const mine = [...sessions.values()].filter(
@@ -310,6 +382,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       jobId: null,
       deployJobId: null,
       created: false,
+      target,
       result: null,
       touched: Date.now(),
     };
@@ -333,7 +406,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         userId,
         ip: req.ip,
         kind: 'deploy',
-        title: `Analisis ${s.name}`,
+        title: s.target ? `Analisis pembaruan ${s.name}` : `Analisis ${s.name}`,
         vmName: vm.name,
       },
       (log) =>
@@ -464,6 +537,16 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     throw e;
   };
 
+  /** Sesi pembaruan hanya dipakai oleh rute update (rencana dan eksekusinya berbeda dari deploy baru). */
+  const refuseUpdateSession = (s: Session): void => {
+    if (s.target)
+      throw new AppError(
+        409,
+        'wrong_flow',
+        'Sesi ini untuk memperbarui proyek yang sudah ada. Gunakan tombol "Perbarui sekarang" di halaman tinjauan pembaruan.',
+      );
+  };
+
   app.get('/api/vms/:vmId/autodeploy', { onRequest: requireActive }, async (req) => {
     const { vm, userId } = access(req);
     const items = [...sessions.values()]
@@ -473,10 +556,120 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         name: s.name,
         status: s.status,
         label: s.analysis?.label ?? null,
+        update: s.target !== null,
         touched: s.touched,
       }));
     return { items };
   });
+
+  /** Unggah arsip ke VM (streaming) lalu mulai job analisis. Dipakai deploy baru dan pembaruan proyek. */
+  const beginUpload = async (
+    req: FastifyRequest,
+    vm: VmRow,
+    userId: string,
+    name: string,
+    filename: string,
+    target: SessionTarget | null,
+  ) => {
+    const lower = filename.toLowerCase();
+    const zip = lower.endsWith('.zip');
+    if (!zip && !/\.(tar\.gz|tgz|tar)$/.test(lower))
+      throw new AppError(400, 'bad_archive', 'Format didukung: .zip, .tar.gz, .tgz, .tar.');
+    if (ctx.jobs.hasRunning(vm.id))
+      throw new AppError(
+        409,
+        'job_running',
+        'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu unggah lagi.',
+      );
+    const declared = Number(req.headers['content-length'] ?? NaN);
+    if (!Number.isFinite(declared))
+      throw new AppError(
+        411,
+        'length_required',
+        'Ukuran file tidak diketahui. Unggah lewat halaman Deploy Otomatis.',
+      );
+    if (declared > maxBytes)
+      throw new AppError(
+        413,
+        'too_large',
+        `Arsip melebihi batas ${ctx.env.MAX_UPLOAD_MB} MB. Hapus folder vendor/node_modules dari arsip (akan dipasang ulang otomatis), atau pakai sumber Git.`,
+      );
+    const s = newSession(vm, userId, name, { kind: 'zip', filename, bytes: 0 }, target);
+    const archive = {
+      path: `/tmp/panel-autodeploy-${s.id}${zip ? '.zip' : lower.endsWith('.tar') ? '.tar' : '.tar.gz'}`,
+      zip,
+    };
+    let received = 0;
+    try {
+      // Unggah streaming ke /tmp di VM (SFTP), tanpa menampung di memori panel.
+      await withVm(ctx, vm, async (lease) => {
+        const sftp = new Sftp(await lease.sftp());
+        const limiter = new Transform({
+          transform(chunk: Buffer, _e, cb) {
+            received += chunk.length;
+            if (received > maxBytes)
+              return cb(
+                new AppError(413, 'too_large', `Arsip melebihi batas ${ctx.env.MAX_UPLOAD_MB} MB.`),
+              );
+            cb(null, chunk);
+          },
+        });
+        try {
+          await pipeline(
+            req.body as Readable,
+            limiter,
+            sftp.raw.createWriteStream(archive.path, { flags: 'wx', mode: 0o600 }),
+          );
+        } catch (e) {
+          await sftp.unlink(archive.path).catch(() => undefined);
+          throw e instanceof AppError
+            ? e
+            : new AppError(502, 'upload_failed', 'Unggah ke VM terputus. Coba lagi.');
+        }
+      });
+      s.source = { kind: 'zip', filename, bytes: received };
+      const job = startStaging(req, vm, userId, s, archive, canUse(req, vm, 'software'));
+      s.jobId = job.id;
+      rec(req, vm, userId, target ? 'update_analyze' : 'analyze', name, 'ok', {
+        source: 'zip',
+        bytes: received,
+      });
+      return { session: publicSession(s), job: toPublicJob(job, false) };
+    } catch (e) {
+      return startError(s, e);
+    }
+  };
+
+  /** Clone repositori Git ke staging lalu mulai job analisis. Dipakai deploy baru dan pembaruan proyek. */
+  const beginGit = (
+    req: FastifyRequest,
+    vm: VmRow,
+    userId: string,
+    name: string,
+    url: string,
+    branchName: string,
+    target: SessionTarget | null,
+  ) => {
+    if (ctx.jobs.hasRunning(vm.id))
+      throw new AppError(
+        409,
+        'job_running',
+        'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu coba lagi.',
+      );
+    const s = newSession(vm, userId, name, { kind: 'git', url, branch: branchName }, target);
+    try {
+      const job = startStaging(req, vm, userId, s, null, canUse(req, vm, 'software'));
+      s.jobId = job.id;
+      // Audit hanya mencatat host (URL repositori bisa memuat path privat).
+      rec(req, vm, userId, target ? 'update_analyze' : 'analyze', name, 'ok', {
+        source: 'git',
+        host: new URL(url).host,
+      });
+      return { session: publicSession(s), job: toPublicJob(job, false) };
+    } catch (e) {
+      return startError(s, e);
+    }
+  };
 
   app.post(
     '/api/vms/:vmId/autodeploy/upload',
@@ -484,74 +677,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     async (req) => {
       const { vm, userId } = access(req);
       const q = uploadQuery.parse(req.query);
-      const lower = q.filename.toLowerCase();
-      const zip = lower.endsWith('.zip');
-      if (!zip && !/\.(tar\.gz|tgz|tar)$/.test(lower))
-        throw new AppError(400, 'bad_archive', 'Format didukung: .zip, .tar.gz, .tgz, .tar.');
-      if (ctx.jobs.hasRunning(vm.id))
-        throw new AppError(
-          409,
-          'job_running',
-          'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu unggah lagi.',
-        );
-      const declared = Number(req.headers['content-length'] ?? NaN);
-      if (!Number.isFinite(declared))
-        throw new AppError(
-          411,
-          'length_required',
-          'Ukuran file tidak diketahui. Unggah lewat halaman Deploy Otomatis.',
-        );
-      if (declared > maxBytes)
-        throw new AppError(
-          413,
-          'too_large',
-          `Arsip melebihi batas ${ctx.env.MAX_UPLOAD_MB} MB. Hapus folder vendor/node_modules dari arsip (akan dipasang ulang otomatis), atau pakai sumber Git.`,
-        );
-      const s = newSession(vm, userId, q.name, { kind: 'zip', filename: q.filename, bytes: 0 });
-      const archive = {
-        path: `/tmp/panel-autodeploy-${s.id}${zip ? '.zip' : lower.endsWith('.tar') ? '.tar' : '.tar.gz'}`,
-        zip,
-      };
-      let received = 0;
-      try {
-        // Unggah streaming ke /tmp di VM (SFTP), tanpa menampung di memori panel.
-        await withVm(ctx, vm, async (lease) => {
-          const sftp = new Sftp(await lease.sftp());
-          const limiter = new Transform({
-            transform(chunk: Buffer, _e, cb) {
-              received += chunk.length;
-              if (received > maxBytes)
-                return cb(
-                  new AppError(
-                    413,
-                    'too_large',
-                    `Arsip melebihi batas ${ctx.env.MAX_UPLOAD_MB} MB.`,
-                  ),
-                );
-              cb(null, chunk);
-            },
-          });
-          try {
-            await pipeline(
-              req.body as Readable,
-              limiter,
-              sftp.raw.createWriteStream(archive.path, { flags: 'wx', mode: 0o600 }),
-            );
-          } catch (e) {
-            await sftp.unlink(archive.path).catch(() => undefined);
-            throw e instanceof AppError
-              ? e
-              : new AppError(502, 'upload_failed', 'Unggah ke VM terputus. Coba lagi.');
-          }
-        });
-        s.source = { kind: 'zip', filename: q.filename, bytes: received };
-        const job = startStaging(req, vm, userId, s, archive, canUse(req, vm, 'software'));
-        s.jobId = job.id;
-        rec(req, vm, userId, 'analyze', q.name, 'ok', { source: 'zip', bytes: received });
-        return { session: publicSession(s), job: toPublicJob(job, false) };
-      } catch (e) {
-        return startError(s, e);
-      }
+      return beginUpload(req, vm, userId, q.name, q.filename, null);
     },
   );
 
@@ -561,25 +687,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     async (req) => {
       const { vm, userId } = access(req);
       const b = gitBody.parse(req.body);
-      if (ctx.jobs.hasRunning(vm.id))
-        throw new AppError(
-          409,
-          'job_running',
-          'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu coba lagi.',
-        );
-      const s = newSession(vm, userId, b.name, { kind: 'git', url: b.url, branch: b.branch });
-      try {
-        const job = startStaging(req, vm, userId, s, null, canUse(req, vm, 'software'));
-        s.jobId = job.id;
-        // Audit hanya mencatat host (URL repositori bisa memuat path privat).
-        rec(req, vm, userId, 'analyze', b.name, 'ok', {
-          source: 'git',
-          host: new URL(b.url).host,
-        });
-        return { session: publicSession(s), job: toPublicJob(job, false) };
-      } catch (e) {
-        return startError(s, e);
-      }
+      return beginGit(req, vm, userId, b.name, b.url, b.branch, null);
     },
   );
 
@@ -719,6 +827,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     async (req) => {
       const { vm, userId } = access(req);
       const s = getSession(req, vm, userId);
+      refuseUpdateSession(s);
       if (s.status !== 'ready')
         throw new AppError(409, 'not_ready', 'Sesi ini belum siap ditinjau atau sudah selesai.');
       const pb = planBody.parse(req.body ?? {});
@@ -746,10 +855,11 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     server: 'nginx' | 'apache',
     docRootRel: string | null,
     isDefault = false,
+    git: { url: string; branch: string } | null = null,
   ): string => {
     const id = randomUUID();
     db.prepare(
-      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, is_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, is_default, created_at, git_url, git_branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).run(
       id,
       vm.id,
@@ -761,9 +871,15 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       docRootRel,
       isDefault ? 1 : 0,
       Date.now(),
+      git?.url ?? null,
+      git?.branch ?? null,
     );
     return id;
   };
+
+  /** Sumber Git sesi ini (disimpan di baris situs supaya formulir Perbarui terisi otomatis). */
+  const gitOf = (s: Session): { url: string; branch: string } | null =>
+    s.source.kind === 'git' ? { url: s.source.url, branch: s.source.branch } : null;
 
   /** Buat database + user khusus untuk Laravel (password acak, hanya ditulis ke .env, tidak dicatat). */
   async function createLaravelDb(
@@ -903,6 +1019,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     async (req) => {
       const { vm, userId } = access(req);
       const s = getSession(req, vm, userId);
+      refuseUpdateSession(s);
       if (s.status !== 'ready' || !s.analysis || !s.sourceDir)
         throw new AppError(
           409,
@@ -987,7 +1104,16 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       makeDefault,
                     }),
                   );
-                  const siteId = insertSite(vm, domain, kind, v, server, rel, makeDefault);
+                  const siteId = insertSite(
+                    vm,
+                    domain,
+                    kind,
+                    v,
+                    server,
+                    rel,
+                    makeDefault,
+                    gitOf(s),
+                  );
                   s.created = true;
                   s.result = {
                     kind: 'site',
@@ -1048,7 +1174,16 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       makeDefault,
                     }),
                   );
-                  const siteId = insertSite(vm, domain, 'static', null, server, rel, makeDefault);
+                  const siteId = insertSite(
+                    vm,
+                    domain,
+                    'static',
+                    null,
+                    server,
+                    rel,
+                    makeDefault,
+                    gitOf(s),
+                  );
                   s.created = true;
                   s.result = {
                     kind: 'site',
@@ -1083,22 +1218,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                   const command = (node?.start ?? py?.start) || '';
                   const problem = commandProblem(command);
                   if (problem) throw new AppError(422, 'bad_command', problem);
-                  const pipBase = 'venv/bin/pip install --no-input --disable-pip-version-check';
-                  const setup = node
-                    ? [
-                        node.install === 'ci'
-                          ? 'npm ci --no-audit --no-fund'
-                          : 'npm install --no-audit --no-fund',
-                        ...(node.hasBuild ? ['npm run build'] : []),
-                      ]
-                    : py
-                      ? [
-                          py.install === 'requirements'
-                            ? `${pipBase} -r requirements.txt`
-                            : `${pipBase} .`,
-                          ...py.extraPackages.map((pkg) => `${pipBase} ${pkg}`),
-                        ]
-                      : [];
+                  const setup = appSetupCommands(a);
                   for (const cmd of setup) {
                     const pr = commandProblem(cmd);
                     if (pr) throw new AppError(422, 'bad_command', pr);
@@ -1229,4 +1349,19 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       return { ok: true };
     },
   );
+
+  registerUpdateRoutes(app, ctx, {
+    sessions,
+    maxBytes,
+    access,
+    canUse,
+    rec,
+    exec,
+    getSession,
+    publicSession,
+    removeStage,
+    beginUpload,
+    beginGit,
+    userMessage,
+  });
 }

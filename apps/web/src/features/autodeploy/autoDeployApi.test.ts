@@ -3,8 +3,12 @@ import {
   domainProblem,
   envProblem,
   gitProblem,
+  filesLink,
   isSecretKey,
+  keepProblem,
   nameProblem,
+  normalizeKeep,
+  projectTab,
   resultTab,
 } from './autoDeployApi';
 
@@ -60,5 +64,64 @@ describe('validasi formulir (sama dengan server)', () => {
     expect(resultTab('python')).toBe('python');
     for (const f of ['php', 'static', 'node-static', 'unknown'] as const)
       expect(resultTab(f)).toBe('php');
+  });
+
+  it('proyek yang ada dikelola di tab yang sesuai', () => {
+    expect(projectTab('node')).toBe('node');
+    expect(projectTab('python')).toBe('python');
+    for (const f of ['laravel', 'php', 'static'] as const) expect(projectTab(f)).toBe('php');
+  });
+
+  it('tautan File Manager: jalur di-encode, dengan atau tanpa berkas yang langsung dibuka', () => {
+    expect(filesLink('vm1', '/var/www/toko.contoh.com')).toBe(
+      '/vms/vm1/files?path=%2Fvar%2Fwww%2Ftoko.contoh.com',
+    );
+    expect(filesLink('vm1', '/var/www/a b', '/var/www/a b/.env')).toBe(
+      '/vms/vm1/files?path=%2Fvar%2Fwww%2Fa%20b&edit=%2Fvar%2Fwww%2Fa%20b%2F.env',
+    );
+    expect(filesLink('vm1', '/srv/x', null)).toBe('/vms/vm1/files?path=%2Fsrv%2Fx');
+  });
+});
+
+describe('berkas yang dilindungi saat pembaruan (sama dengan server)', () => {
+  it('jalur relatif dirapikan: awalan ./ dan garis miring akhir dibuang', () => {
+    expect(normalizeKeep('includes/koneksi.php')).toBe('includes/koneksi.php');
+    expect(normalizeKeep('./uploads/')).toBe('uploads');
+    expect(normalizeKeep('  ././config.php  ')).toBe('config.php');
+    expect(normalizeKeep('.htaccess')).toBe('.htaccess');
+    expect(normalizeKeep('data/app-v2.sqlite')).toBe('data/app-v2.sqlite');
+    expect(keepProblem('uploads')).toBeNull();
+  });
+
+  it('menolak jalur berbahaya atau membingungkan', () => {
+    const bad = [
+      '',
+      '   ',
+      '.',
+      '..',
+      '../etc/passwd',
+      'a/../../b',
+      '/etc/passwd',
+      '~/x',
+      'a b.php',
+      'data/*.db',
+      'a;rm -rf x',
+      'a\\b',
+      '$(id)',
+      'x\ny',
+      '.git',
+      '.git/config',
+      'a/b/c/d/e/f/g', // 7 tingkat
+      'x'.repeat(201),
+      `${'y'.repeat(101)}.php`, // satu segmen terlalu panjang
+    ];
+    for (const raw of bad) {
+      expect(normalizeKeep(raw), JSON.stringify(raw)).toBeNull();
+      expect(keepProblem(raw), JSON.stringify(raw)).toMatch(/Jalur tidak valid/);
+    }
+  });
+
+  it('batas tingkat folder: 6 boleh', () => {
+    expect(normalizeKeep('a/b/c/d/e/f')).toBe('a/b/c/d/e/f');
   });
 });

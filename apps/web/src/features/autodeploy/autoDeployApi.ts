@@ -43,6 +43,18 @@ export interface SessionView {
     main?: boolean;
   } | null;
   created: boolean;
+  /** Proyek yang sedang diperbarui (sesi "Perbarui"); null/tidak ada = deploy baru. */
+  target?: SessionTarget | null;
+}
+
+export interface SessionTarget {
+  ref: string;
+  kind: 'site' | 'app';
+  name: string;
+  label: string;
+  /** Folder proyek dan berkas .env di VM (untuk tautan File Manager). */
+  path: string;
+  envPath: string | null;
 }
 
 export interface SessionStarted {
@@ -55,7 +67,68 @@ export interface SessionListItem {
   name: string;
   status: SessionStatus;
   label: string | null;
+  /** Sesi pembaruan proyek yang sudah ada (bukan deploy baru). */
+  update?: boolean;
   touched: number;
+}
+
+export type ProjectFamily = 'laravel' | 'php' | 'static' | 'node' | 'python';
+
+/** Proyek yang sudah di-deploy (situs atau aplikasi) dan bisa diperbarui. */
+export interface ProjectView {
+  ref: string;
+  kind: 'site' | 'app';
+  family: ProjectFamily;
+  label: string;
+  name: string;
+  domain: string | null;
+  path: string;
+  envPath: string | null;
+  phpVersion: string | null;
+  git: { url: string; branch: string } | null;
+  keep: string[];
+  main: boolean;
+  createdAt: number | null;
+  updatedAt: number | null;
+}
+
+export interface UpdatePlanData {
+  deps: DepView[];
+  blockers: string[];
+  warnings: string[];
+  chosen: {
+    phpVersion: string | null;
+    migrate: boolean;
+    optimize: boolean;
+    buildFrontend: boolean;
+  };
+  steps: string[];
+  /** Aplikasi: perintah setup yang akan dijalankan. */
+  setup: string[];
+}
+
+export interface UpdatePlanResponse {
+  plan: UpdatePlanData;
+  keep: {
+    /** Tersimpan dari pembaruan sebelumnya. */
+    saved: string[];
+    /** Saran panel: berkas lazim konfigurasi yang ada di VM dan di versi baru. */
+    suggested: string[];
+    /** Yang dilindungi bila tidak diubah pengguna. */
+    chosen: string[];
+    /** Selalu dilindungi panel (mis. .env, storage/). */
+    protected: string[];
+  };
+  /** Nama variabel di .env.example baru yang belum ada di .env (hanya nama). */
+  envMissing: string[];
+  os: string;
+}
+
+export interface UpdateChoices {
+  migrate?: boolean;
+  optimize?: boolean;
+  buildFrontend?: boolean;
+  keep?: string[];
 }
 
 export type DepState = 'ok' | 'install' | 'warn' | 'blocked';
@@ -128,6 +201,27 @@ export const gitProblem = (url: string, branch: string): string | null =>
       ? 'Nama branch tidak valid.'
       : null;
 
+/** Aturan sama dengan server (yang tetap memeriksa ulang): jalur relatif, tanpa spasi/wildcard/"..", maks. 6 tingkat. */
+/** Batas jumlah berkas yang dilindungi per proyek (sama dengan server). */
+export const KEEP_MAX = 40;
+const KEEP_SEGMENT_RE = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/;
+export function normalizeKeep(raw: string): string | null {
+  const p = raw
+    .trim()
+    .replace(/^(?:\.\/)+/, '')
+    .replace(/\/+$/, '');
+  if (p === '' || p.length > 200) return null;
+  const segs = p.split('/');
+  if (segs.length > 6) return null;
+  if (segs.some((x) => !KEEP_SEGMENT_RE.test(x) || /^\.+$/.test(x))) return null;
+  if (segs[0] === '.git') return null;
+  return segs.join('/');
+}
+export const keepProblem = (raw: string): string | null =>
+  normalizeKeep(raw) !== null
+    ? null
+    : 'Jalur tidak valid. Tulis relatif terhadap folder proyek tanpa spasi atau karakter khusus, mis. includes/koneksi.php.';
+
 /** Nilai yang kemungkinan rahasia ditampilkan sebagai titik-titik. */
 export const isSecretKey = (k: string): boolean =>
   /(SECRET|TOKEN|PASSWORD|PASSWD|PASS|PRIVATE|API_?KEY|_KEY$|CREDENTIAL|DSN)/i.test(k);
@@ -147,6 +241,14 @@ export function envProblem(rows: { key: string; value: string }[]): string | nul
   }
   return null;
 }
+
+/** Tab halaman Website tempat proyek yang sudah ada dikelola. */
+export const projectTab = (family: ProjectFamily): 'php' | 'node' | 'python' =>
+  family === 'node' ? 'node' : family === 'python' ? 'python' : 'php';
+
+/** Tautan File Manager ke folder proyek; dengan `edit` langsung membuka berkas itu di editor. */
+export const filesLink = (vmId: string, path: string, edit?: string | null): string =>
+  `/vms/${vmId}/files?path=${encodeURIComponent(path)}${edit ? `&edit=${encodeURIComponent(edit)}` : ''}`;
 
 /** Tab halaman Website yang menampilkan hasil deploy. */
 export const resultTab = (family: Family): 'php' | 'node' | 'python' =>
