@@ -22,7 +22,7 @@ import {
 } from './recovery.js';
 import { MAX_2FA_FAILS, SESSION_ABSOLUTE_MS } from './sessions.js';
 import { newTotpSecret, totpUri, verifyTotp } from './totp.js';
-import { getUserByEmail, toPublicUser, type UserRow } from './users.js';
+import { getUserByEmail, markTourDone, toPublicUser, type UserRow } from './users.js';
 
 const MAX_PASSWORD_FAILS = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -273,6 +273,12 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx): void {
     ctx.terminals.closeByAuthSession(session.id, 'Anda keluar dari panel');
     audit.record({ userId: user.id, ip: req.ip, action: 'auth.logout', result: 'ok' });
     clearSessionCookie(ctx, reply);
+    return { ok: true };
+  });
+
+  // Tutorial pengenalan selesai atau dilewati. Hanya menandai akun yang sedang masuk (tidak menerima ID apa pun).
+  app.post('/api/auth/tour', { config: limit(10), onRequest: requireActive }, async (req) => {
+    markTourDone(db, actor(req).id);
     return { ok: true };
   });
 

@@ -23,6 +23,7 @@ export interface UserRow {
   google_sub: string | null;
   google_email: string | null;
   google_linked_at: number | null;
+  tour_done_at: number | null;
 }
 
 /** Bentuk user yang aman dikirim ke browser (tanpa hash, secret, dan counter internal). */
@@ -37,6 +38,8 @@ export interface PublicUser {
   maxSites: number;
   googleLinked: boolean;
   googleEmail: string | null;
+  /** Sudah menyelesaikan atau melewati tutorial pengenalan. */
+  tourDone: boolean;
 }
 
 export const toPublicUser = (u: UserRow): PublicUser => ({
@@ -51,6 +54,7 @@ export const toPublicUser = (u: UserRow): PublicUser => ({
   // ID akun Google (google_sub) tidak pernah dikirim ke browser.
   googleLinked: u.google_sub !== null,
   googleEmail: u.google_email,
+  tourDone: u.tour_done_at !== null,
 });
 
 export const getUserById = (db: Db, id: string): UserRow | undefined =>
@@ -66,6 +70,13 @@ export function linkGoogle(db: Db, userId: string, sub: string, email: string | 
   db.prepare(
     'UPDATE users SET google_sub = ?, google_email = ?, google_linked_at = ? WHERE id = ?',
   ).run(sub, email, Date.now(), userId);
+}
+
+export function markTourDone(db: Db, userId: string): void {
+  db.prepare('UPDATE users SET tour_done_at = COALESCE(tour_done_at, ?) WHERE id = ?').run(
+    Date.now(),
+    userId,
+  );
 }
 
 /** true bila sebelumnya memang tersambung. */

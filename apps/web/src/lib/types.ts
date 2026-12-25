@@ -11,6 +11,8 @@ export interface User {
   maxSites: number;
   googleLinked: boolean;
   googleEmail: string | null;
+  /** Sudah menyelesaikan atau melewati tutorial pengenalan. */
+  tourDone: boolean;
 }
 
 export interface Me {

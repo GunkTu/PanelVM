@@ -5,6 +5,7 @@ import {
   BarChart3,
   CalendarClock,
   CheckCheck,
+  CircleHelp,
   Construction,
   ChevronRight,
   Cloud,
@@ -50,6 +51,7 @@ import { useMe } from '../auth/AuthContext';
 import { GooglePrompt } from '../account/GooglePrompt';
 import { AnnouncementGate } from '../announcements/AnnouncementGate';
 import { BillingBanner } from '../billing/BillingBanner';
+import { TourHost } from '../tour/TourHost';
 import { RestartVmButton } from './RestartVmButton';
 
 const statusTone: Record<Vm['status'], BadgeTone> = {
@@ -68,6 +70,8 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   end?: boolean;
+  /** Penanda untuk tutorial (`data-tour`). */
+  tour?: string;
 }
 
 const PAGE_TITLES: Record<string, string> = {
@@ -133,6 +137,7 @@ function NavGroup({
               end={it.end}
               onClick={onNavigate}
               title={collapsed ? it.label : undefined}
+              data-tour={it.tour}
               className={({ isActive }) =>
                 `group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${collapsed ? 'lg:justify-center lg:px-0' : ''} ${isActive ? 'bg-white/10 text-white' : 'text-slate-300 hover:bg-white/5 hover:text-white'}`
               }
@@ -257,6 +262,7 @@ export function AppLayout() {
   const vmId = vmMatch?.params.vmId;
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem('panelvm-sidebar') === 'collapsed';
@@ -320,7 +326,12 @@ export function AppLayout() {
                 )[page] ?? (page as keyof Vm['modules'])
               ],
           )
-          .map(([page, label, icon]) => ({ to: `/vms/${vmId}/${page}`, label, icon }))
+          .map(([page, label, icon]) => ({
+            to: `/vms/${vmId}/${page}`,
+            label,
+            icon,
+            tour: `nav-${page}`,
+          }))
       : [];
   const overviewItem: NavItem[] = vmId
     ? [{ to: `/vms/${vmId}`, label: 'Ringkasan', icon: LayoutDashboard, end: true }]
@@ -350,6 +361,7 @@ export function AppLayout() {
   return (
     <div className="min-h-screen lg:flex">
       <AnnouncementGate />
+      <TourHost open={tourOpen} onOpenChange={setTourOpen} vmId={vmId} setMenuOpen={setMenuOpen} />
       {menuOpen && (
         <div
           aria-hidden="true"
@@ -405,6 +417,7 @@ export function AppLayout() {
         )}
         <div
           className={`mx-4 rounded-xl border border-white/10 bg-white/5 p-3 ${collapsed ? 'lg:hidden' : ''}`}
+          data-tour="active-vm"
         >
           <p className="text-[0.68rem] font-semibold tracking-[0.12em] text-slate-400 uppercase">
             VM aktif
@@ -437,7 +450,7 @@ export function AppLayout() {
           className={`mt-5 flex-1 overflow-y-auto px-4 pb-4 ${collapsed ? 'lg:px-3' : ''}`}
         >
           <NavGroup
-            items={[{ to: '/vms', label: 'VM Saya', icon: LayoutGrid, end: true }]}
+            items={[{ to: '/vms', label: 'VM Saya', icon: LayoutGrid, end: true, tour: 'nav-vms' }]}
             onNavigate={closeMenu}
             collapsed={collapsed}
           />
@@ -532,6 +545,16 @@ export function AppLayout() {
                 {statusLabel[vm.data.status]}
               </Badge>
             )}
+            <button
+              type="button"
+              aria-label="Buka tutorial"
+              title="Tutorial"
+              data-tour="help"
+              onClick={() => setTourOpen(true)}
+              className="rounded-lg p-2 text-slate-200 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <CircleHelp aria-hidden="true" className="h-5 w-5" />
+            </button>
             <ThemeToggle onDark />
             <Notifications />
           </div>

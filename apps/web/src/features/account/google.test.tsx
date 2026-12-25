@@ -19,6 +19,7 @@ const user = {
   maxSites: 3,
   googleLinked: false,
   googleEmail: null,
+  tourDone: true,
 };
 
 let enabled = true;
