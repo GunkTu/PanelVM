@@ -78,9 +78,13 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
     audit: new Audit(db),
     sessions: new SessionService(db, box, env.SESSION_SECRET),
     terminals: new TerminalRegistry(),
-    pool: new SshPool((vmId, online) =>
-      db.prepare('UPDATE vms SET status = ? WHERE id = ?').run(online ? 'online' : 'offline', vmId),
-    ),
+    pool: new SshPool((vmId, online) => {
+      // Gagal tersambung sekali belum berarti offline; itu diputuskan pemeriksa berkala (lihat VmWatcher).
+      // Bila pemeriksa dimatikan (interval 0), hasil sambungan inilah satu-satunya sumber status.
+      if (online) ctx.watcher?.reachable(vmId);
+      else if (env.VM_CHECK_INTERVAL_SEC > 0) return;
+      db.prepare('UPDATE vms SET status = ? WHERE id = ?').run(online ? 'online' : 'offline', vmId);
+    }),
     jobs: undefined as unknown as JobService,
     previews: undefined as unknown as PreviewManager,
     watcher: undefined as unknown as VmWatcher,

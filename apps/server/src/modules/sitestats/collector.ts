@@ -134,7 +134,7 @@ export class SiteStatsCollector {
         lease.release();
       }
     } catch {
-      pool.invalidate(vm.id);
+      pool.discardIfIdle(vm.id);
       return 0;
     }
 

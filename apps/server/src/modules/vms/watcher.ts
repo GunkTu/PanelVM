@@ -1,16 +1,30 @@
 import type { Ctx } from '../../context.js';
 import type { VmRow } from '../../rbac/index.js';
+import { openSsh } from '../../ssh/connect.js';
 import { execRemote } from '../../ssh/exec.js';
 import { notify, notifyAdmins } from '../notifications/service.js';
 import { sshTargetFor } from './service.js';
 
+/** Putaran gagal berturut-turut sebelum VM yang tadinya online dinyatakan offline. */
+export const FAILED_ROUNDS_BEFORE_OFFLINE = 2;
+const PROBE_DEADLINE_MS = 12_000;
+
+/** Koneksi yang macet bisa menggantung lama sebelum keepalive menutupnya; pemeriksaan tidak boleh ikut menunggu. */
+const withDeadline = <T>(p: Promise<T>, ms: number): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('pemeriksaan kehabisan waktu')), ms);
+    p.then(resolve, reject).finally(() => clearTimeout(t));
+  });
+
 /**
  * Memeriksa semua VM yang host key-nya sudah disetujui secara berkala (koneksi SSH + perintah `true`),
- * memperbarui status online/offline, dan memberi notifikasi HANYA saat status berubah.
+ * memperbarui status online/offline, dan memberi notifikasi HANYA saat status berubah. Satu kegagalan sesaat
+ * tidak langsung menjadikan VM offline: tiap putaran mencoba dua kali, dan perlu dua putaran gagal berturut-turut.
  */
 export class VmWatcher {
   private timer?: NodeJS.Timeout;
   private running = false;
+  private readonly failures = new Map<string, number>();
 
   constructor(
     private readonly ctx: Ctx,
@@ -41,23 +55,50 @@ export class VmWatcher {
     }
   }
 
+  /** VM baru saja terjangkau lewat jalur lain: hitungan gagalnya dimulai dari nol lagi. */
+  reachable(vmId: string): void {
+    this.failures.delete(vmId);
+  }
+
+  /** Coba lewat koneksi bersama. */
+  private async probeShared(vm: VmRow): Promise<boolean> {
+    const lease = await this.ctx.pool.acquire(vm.id, sshTargetFor(this.ctx, vm));
+    try {
+      return (await execRemote(lease.client, ['true'], { timeoutMs: 8000 })).code === 0;
+    } finally {
+      lease.release();
+    }
+  }
+
+  /** Coba lagi dengan koneksi baru yang terpisah, karena koneksi lama bisa saja sudah basi. */
+  private async probeFresh(vm: VmRow): Promise<boolean> {
+    this.ctx.pool.discardIfIdle(vm.id);
+    const client = await openSsh(sshTargetFor(this.ctx, vm));
+    try {
+      return (await execRemote(client, ['true'], { timeoutMs: 8000 })).code === 0;
+    } finally {
+      client.end();
+    }
+  }
+
   async checkOne(vm: VmRow): Promise<boolean> {
-    const { db, pool } = this.ctx;
+    const { db } = this.ctx;
     const before = (
       db.prepare('SELECT status FROM vms WHERE id = ?').get(vm.id) as
         { status: VmRow['status'] } | undefined
     )?.status;
     if (before === undefined) return false;
-    let online = false;
-    try {
-      const lease = await pool.acquire(vm.id, sshTargetFor(this.ctx, vm));
-      try {
-        online = (await execRemote(lease.client, ['true'], { timeoutMs: 8000 })).code === 0;
-      } finally {
-        lease.release();
-      }
-    } catch {
-      pool.invalidate(vm.id); // koneksi yang macet tidak boleh dipakai ulang
+    const attempt = (p: () => Promise<boolean>) =>
+      withDeadline(p(), PROBE_DEADLINE_MS).catch(() => false);
+    const online =
+      (await attempt(() => this.probeShared(vm))) || (await attempt(() => this.probeFresh(vm)));
+
+    if (online) this.failures.delete(vm.id);
+    else {
+      const n = (this.failures.get(vm.id) ?? 0) + 1;
+      this.failures.set(vm.id, n);
+      // Baru sekali gagal pada VM yang tadinya online: tunggu putaran berikutnya.
+      if (before === 'online' && n < FAILED_ROUNDS_BEFORE_OFFLINE) return false;
     }
     db.prepare('UPDATE vms SET status = ? WHERE id = ?').run(online ? 'online' : 'offline', vm.id);
 

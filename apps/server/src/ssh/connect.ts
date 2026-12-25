@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { connect as connectTcp } from 'node:net';
 import ssh2, { type Client as SshClient } from 'ssh2';
 import { AppError } from '../errors.js';
 
@@ -57,9 +58,27 @@ export class HostKeyError extends AppError {
   }
 }
 
+const isTimeout = (err: Error): boolean => /timed out|timeout/i.test(err.message ?? '');
+
+/** Apakah port TCP masih menjawab? Dipakai hanya setelah SSH timeout, untuk membedakan dua penyebab. */
+function tcpAnswers(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connectTcp({ host, port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(3000, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
+
 function describeSshError(
   err: Error & { level?: string },
   t: { host: string; port: number; username: string },
+  seconds: number,
+  portAnswers: boolean,
 ): AppError {
   const msg = err.message ?? '';
   if (err.level === 'client-authentication' || /authentication/i.test(msg)) {
@@ -69,11 +88,13 @@ function describeSshError(
       `VM menolak kunci SSH panel untuk user "${t.username}". Pasang public key panel di ~/.ssh/authorized_keys user tersebut di VM, lalu coba lagi.`,
     );
   }
-  if (/timed out|timeout/i.test(msg)) {
+  if (isTimeout(err)) {
     return new AppError(
       504,
       'ssh_timeout',
-      `Panel tidak bisa menjangkau ${t.host}:${t.port} dalam ${READY_TIMEOUT_MS / 1000} detik. Pastikan VM menyala dan firewall mengizinkan SSH dari VM panel.`,
+      portAnswers
+        ? `${t.host}:${t.port} menjawab, tetapi login SSH tidak selesai dalam ${seconds} detik. Biasanya jalur jaringan pergi dan pulang berbeda (router mengalihkan rute), firewall memotong sambungan, atau VM sangat sibuk. Coba lagi; bila berulang, minta admin memeriksa jaringan antara VM panel dan VM ini.`
+        : `Panel tidak bisa menjangkau ${t.host}:${t.port} dalam ${seconds} detik: port itu tidak menjawab sama sekali. Pastikan VM menyala, alamat IP-nya benar dan tidak dipakai perangkat lain, serta firewall mengizinkan SSH dari VM panel.`,
     );
   }
   if (/ECONNREFUSED/.test(msg)) {
@@ -97,8 +118,22 @@ function describeSshError(
   );
 }
 
+/** Terjemahkan galat ssh2 menjadi pesan pengguna; untuk timeout, periksa dulu apakah port-nya menjawab. */
+async function explainSshError(
+  err: Error & { level?: string },
+  t: { host: string; port: number; username: string },
+  timeoutMs: number,
+): Promise<AppError> {
+  const portAnswers = isTimeout(err) && (await tcpAnswers(t.host, t.port));
+  return describeSshError(err, t, Math.round(timeoutMs / 1000), portAnswers);
+}
+
 /** Buka koneksi SSH terautentikasi dengan verifikasi host key yang ketat. */
-export function openSsh(target: SshTarget, log?: (e: Error) => void): Promise<SshClient> {
+export function openSsh(
+  target: SshTarget,
+  log?: (e: Error) => void,
+  timeoutMs = READY_TIMEOUT_MS,
+): Promise<SshClient> {
   return new Promise((resolve, reject) => {
     const client = new Client();
     let presented: string | null = null;
@@ -121,20 +156,18 @@ export function openSsh(target: SshTarget, log?: (e: Error) => void): Promise<Ss
           return fail(new HostKeyError(presented, target.expectedFingerprint));
         }
         log?.(err);
-        fail(
-          describeSshError(err, {
-            host: target.host,
-            port: target.port,
-            username: target.username,
-          }),
-        );
+        void explainSshError(
+          err,
+          { host: target.host, port: target.port, username: target.username },
+          timeoutMs,
+        ).then(fail);
       })
       .connect({
         host: target.host,
         port: target.port,
         username: target.username,
         privateKey: target.privateKey,
-        readyTimeout: READY_TIMEOUT_MS,
+        readyTimeout: timeoutMs,
         keepaliveInterval: 15_000,
         hostVerifier: (key: Buffer) => {
           presented = fingerprintOf(key);
@@ -153,7 +186,7 @@ export function scanHostKey(host: string, port: number, log?: (e: Error) => void
       .on('error', (err: Error) => {
         if (found) return resolve(found);
         log?.(err);
-        reject(describeSshError(err, { host, port, username: '-' }));
+        void explainSshError(err, { host, port, username: '-' }, READY_TIMEOUT_MS).then(reject);
       })
       .on('close', () => {
         if (found) resolve(found);

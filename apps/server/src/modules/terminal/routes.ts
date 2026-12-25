@@ -147,7 +147,7 @@ export function terminalRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
         setVmStatus(ctx, vm.id, 'online');
       } catch (e) {
-        setVmStatus(ctx, vm.id, 'offline');
+        // Status offline diputuskan pemeriksa berkala, bukan oleh satu kegagalan di sini.
         const msg =
           e instanceof AppError ? e.message : 'Koneksi SSH ke VM gagal. Coba lagi beberapa saat.';
         sendStatus(socket, 'error', msg);

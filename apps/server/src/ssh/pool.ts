@@ -179,6 +179,16 @@ export class SshPool {
     }
   }
 
+  /**
+   * Buang koneksi yang dicurigai macet HANYA bila sedang menganggur. Pemeriksaan berkala yang gagal (mis. VM
+   * sibuk) tidak boleh memutus deploy, unggahan, atau preview yang memakai koneksi yang sama; koneksi yang
+   * benar-benar mati ditutup sendiri oleh keepalive.
+   */
+  discardIfIdle(vmId: string): void {
+    const e = this.entries.get(vmId);
+    if (e && e.refs === 0 && e.tunnels === 0) this.drop(vmId, e);
+  }
+
   /** Buang koneksi VM (konfigurasi berubah, host key disetujui ulang, VM dihapus). */
   invalidate(vmId: string): void {
     const e = this.entries.get(vmId);

@@ -84,7 +84,7 @@ export class MetricsSampler {
         lease.release();
       }
     } catch {
-      pool.invalidate(vm.id);
+      pool.discardIfIdle(vm.id);
       return false;
     }
     const raw = parseSample(out);
