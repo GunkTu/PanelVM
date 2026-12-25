@@ -59,6 +59,24 @@ TRUST_PROXY=false
 - MikroTik/L2TP: yang diteruskan ke luar hanya port 443 menuju NPM.
 - Akses darurat ke VM tetap lewat konsol Proxmox bila kunci SSH panel terhapus oleh client.
 
+## Login dengan Google (opsional) **[belum diuji dengan akun Google sungguhan]**
+
+Client bisa menyambungkan akun Google-nya (menu Akun Saya atau spanduk ajakan) lalu memakai **Masuk dengan Google**. Akun tetap dibuat admin, Google hanya menggantikan password, dan kode authenticator tetap diminta. Akun admin tidak bisa memakainya. Tanpa dua variabel di bawah, fitur ini tersembunyi.
+
+1. Buka `https://console.cloud.google.com`, buat atau pilih proyek, lalu buka **Google Auth Platform**. Isi Branding (nama aplikasi, email dukungan) dan pilih Audience **External**.
+2. **Clients** > **Create client** > jenis **Web application**. Di *Authorized redirect URIs* isi persis `APP_ORIGIN` + `/api/auth/google/callback`, contoh `https://vm.thegt.my.id/api/auth/google/callback`. Google mewajibkan HTTPS dan nama domain (alamat IP lokal ditolak).
+3. Salin Client ID dan Client secret. Secret hanya bisa dilihat sekali saat dibuat.
+4. Tambahkan ke `/etc/panelvm/panel.env`, lalu `sudo systemctl restart panelvm` (migrasi database berjalan sendiri saat start):
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ```
+5. Server panel harus bisa keluar lewat HTTPS ke `oauth2.googleapis.com`. Bila firewall keluar diterapkan, buka port 443 (lihat contoh nftables).
+
+Panel hanya meminta izin `openid email`. Menurut dokumentasi Google, izin sebatas itu tidak mewajibkan daftar *test user*; kalau Google tetap menolak akun teman, pilih **Publish app** di halaman Audience.
+
+Bila gagal: `redirect_uri_mismatch` di halaman Google berarti alamat di langkah 2 tidak sama persis. Pesan "Panel tidak bisa menghubungi Google" berarti langkah 5. Pesan "Pengaturan login Google di server belum benar" berarti secret salah. Rinciannya: `journalctl -u panelvm | grep "login Google gagal"`.
+
 ## Menambah VM
 
 1. Admin: Kelola VM, Tambah VM. Panel membuat kunci SSH ed25519 khusus VM itu (private key tidak pernah keluar dari server panel).

@@ -51,6 +51,9 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().optional(),
+  /** Login Google (opsional). Isi keduanya atau kosongkan keduanya; lihat docs/DEPLOY.md. */
+  GOOGLE_CLIENT_ID: z.string().trim().min(10).max(200).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().trim().min(10).max(200).optional(),
   TRUST_PROXY: trustProxySchema,
   /**
    * HANYA untuk uji lewat IP lokal tanpa HTTPS. Cookie sesi tidak lagi `Secure`/`__Host-`, jadi password dan
@@ -115,6 +118,11 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     const lines = result.error.issues.map((i) => `- ${i.path.join('.')}: ${i.message}`);
     throw new EnvError(
       `Konfigurasi environment tidak valid. Perbaiki variabel berikut di .env:\n${lines.join('\n')}`,
+    );
+  }
+  if (!result.data.GOOGLE_CLIENT_ID !== !result.data.GOOGLE_CLIENT_SECRET) {
+    throw new EnvError(
+      'Konfigurasi environment tidak valid. Perbaiki variabel berikut di .env:\n- GOOGLE_CLIENT_ID dan GOOGLE_CLIENT_SECRET: isi keduanya, atau kosongkan keduanya.',
     );
   }
   if (

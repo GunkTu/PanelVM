@@ -47,6 +47,7 @@ import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
 import type { NotificationItem, Vm } from '../../lib/types';
 import { useMe } from '../auth/AuthContext';
+import { GooglePrompt } from '../account/GooglePrompt';
 import { AnnouncementGate } from '../announcements/AnnouncementGate';
 import { BillingBanner } from '../billing/BillingBanner';
 import { RestartVmButton } from './RestartVmButton';
@@ -536,6 +537,7 @@ export function AppLayout() {
           </div>
         </header>
         {user.role === 'client' && <BillingBanner />}
+        {user.role === 'client' && <GooglePrompt />}
         <main className="mx-auto w-full max-w-[96rem] min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
           <div key={location.pathname} className="animate-fade-in">
             <Outlet />

@@ -20,6 +20,9 @@ export interface UserRow {
   created_at: number;
   last_login_at: number | null;
   max_sites: number;
+  google_sub: string | null;
+  google_email: string | null;
+  google_linked_at: number | null;
 }
 
 /** Bentuk user yang aman dikirim ke browser (tanpa hash, secret, dan counter internal). */
@@ -32,6 +35,8 @@ export interface PublicUser {
   createdAt: number;
   lastLoginAt: number | null;
   maxSites: number;
+  googleLinked: boolean;
+  googleEmail: string | null;
 }
 
 export const toPublicUser = (u: UserRow): PublicUser => ({
@@ -43,6 +48,9 @@ export const toPublicUser = (u: UserRow): PublicUser => ({
   createdAt: u.created_at,
   lastLoginAt: u.last_login_at,
   maxSites: u.max_sites,
+  // ID akun Google (google_sub) tidak pernah dikirim ke browser.
+  googleLinked: u.google_sub !== null,
+  googleEmail: u.google_email,
 });
 
 export const getUserById = (db: Db, id: string): UserRow | undefined =>
@@ -50,6 +58,26 @@ export const getUserById = (db: Db, id: string): UserRow | undefined =>
 
 export const getUserByEmail = (db: Db, email: string): UserRow | undefined =>
   db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
+
+export const getUserByGoogleSub = (db: Db, sub: string): UserRow | undefined =>
+  db.prepare('SELECT * FROM users WHERE google_sub = ?').get(sub) as UserRow | undefined;
+
+export function linkGoogle(db: Db, userId: string, sub: string, email: string | null): void {
+  db.prepare(
+    'UPDATE users SET google_sub = ?, google_email = ?, google_linked_at = ? WHERE id = ?',
+  ).run(sub, email, Date.now(), userId);
+}
+
+/** true bila sebelumnya memang tersambung. */
+export function unlinkGoogle(db: Db, userId: string): boolean {
+  return (
+    db
+      .prepare(
+        'UPDATE users SET google_sub = NULL, google_email = NULL, google_linked_at = NULL WHERE id = ? AND google_sub IS NOT NULL',
+      )
+      .run(userId).changes === 1
+  );
+}
 
 export async function createUser(
   db: Db,

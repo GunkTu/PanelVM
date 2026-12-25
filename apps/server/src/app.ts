@@ -10,6 +10,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import { Audit } from './audit/index.js';
 import { purgeOld } from './audit/retention.js';
+import { googleRoutes } from './auth/google-routes.js';
 import { authHook } from './auth/plugin.js';
 import { authRoutes } from './auth/routes.js';
 import { SessionService } from './auth/sessions.js';
@@ -191,6 +192,7 @@ export async function buildApp(env: Env, opts: BuildOptions = {}): Promise<Built
 
   app.get('/api/health', async () => ({ status: 'ok' }));
   authRoutes(app, ctx);
+  googleRoutes(app, ctx);
   userRoutes(app, ctx);
   vmRoutes(app, ctx);
   notificationRoutes(app, ctx);

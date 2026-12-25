@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
-import { Gauge, KeyRound, ShieldOff, UserCheck, UserPlus, UserX, Users } from 'lucide-react';
+import {
+  Gauge,
+  KeyRound,
+  ShieldOff,
+  Unlink,
+  UserCheck,
+  UserPlus,
+  UserX,
+  Users,
+} from 'lucide-react';
 import {
   Badge,
   Button,
@@ -19,7 +28,7 @@ import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
 import type { ClientUser } from '../../lib/types';
 
-type Pending = { kind: 'suspend' | 'reset-2fa'; user: ClientUser } | null;
+type Pending = { kind: 'suspend' | 'reset-2fa' | 'unlink-google'; user: ClientUser } | null;
 
 export function AdminUsersPage() {
   const qc = useQueryClient();
@@ -86,6 +95,16 @@ export function AdminUsersPage() {
         'success',
         `2FA ${u.email} direset. Pengguna akan diminta mengatur ulang saat login berikutnya.`,
       );
+      setPending(null);
+    },
+    onError: (e) => toast.show('error', e.message),
+  });
+  const unlinkGoogle = useMutation({
+    mutationFn: (u: ClientUser) =>
+      api(`/api/users/${u.id}/unlink-google`, { method: 'POST', body: {} }),
+    onSuccess: async (_r, u) => {
+      await refresh();
+      toast.show('success', `Akun Google ${u.email} diputus dan sesinya diakhiri.`);
       setPending(null);
     },
     onError: (e) => toast.show('error', e.message),
@@ -167,7 +186,19 @@ export function AdminUsersPage() {
           rowKey={(u) => u.id}
           emptyMessage="Belum ada client. Klik Tambah client untuk membuat akun pertama."
           columns={[
-            { header: 'Email', render: (u) => <span className="font-medium">{u.email}</span> },
+            {
+              header: 'Email',
+              render: (u) => (
+                <>
+                  <span className="font-medium">{u.email}</span>
+                  {u.googleLinked && (
+                    <span className="block text-xs text-slate-500">
+                      Google: {u.googleEmail ?? 'tersambung'}
+                    </span>
+                  )}
+                </>
+              ),
+            },
             {
               header: 'Status',
               render: (u) => (
@@ -259,6 +290,16 @@ export function AdminUsersPage() {
                       icon: <ShieldOff />,
                       onSelect: () => setPending({ kind: 'reset-2fa', user: u }),
                     },
+                    ...(u.googleLinked
+                      ? [
+                          {
+                            key: 'google',
+                            label: 'Putuskan Google',
+                            icon: <Unlink />,
+                            onSelect: () => setPending({ kind: 'unlink-google', user: u }),
+                          },
+                        ]
+                      : []),
                     {
                       key: 'limit',
                       label: 'Ubah batas situs',
@@ -387,6 +428,15 @@ export function AdminUsersPage() {
         confirmLabel="Reset 2FA"
         loading={reset2fa.isPending}
         onConfirm={() => pending && reset2fa.mutate(pending.user)}
+        onCancel={() => setPending(null)}
+      />
+      <ConfirmDialog
+        open={pending?.kind === 'unlink-google'}
+        title="Putuskan akun Google"
+        message={`${pending?.user.email ?? ''} tidak bisa lagi masuk dengan Google, dan semua sesinya diputus.`}
+        confirmLabel="Putuskan"
+        loading={unlinkGoogle.isPending}
+        onConfirm={() => pending && unlinkGoogle.mutate(pending.user)}
         onCancel={() => setPending(null)}
       />
     </div>

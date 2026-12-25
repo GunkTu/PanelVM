@@ -9,6 +9,8 @@ export interface User {
   createdAt: number;
   lastLoginAt: number | null;
   maxSites: number;
+  googleLinked: boolean;
+  googleEmail: string | null;
 }
 
 export interface Me {

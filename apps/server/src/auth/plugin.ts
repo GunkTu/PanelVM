@@ -24,6 +24,9 @@ export const cookieName = (ctx: Ctx): string => (secureCookies(ctx) ? '__Host-si
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const LOGIN_PATH = '/api/auth/login';
+export const GOOGLE_LOGIN_PATH = '/api/auth/google/login';
+/** Pintu masuk tanpa token CSRF (belum tentu ada sesi). Pengecekan Origin tetap berlaku. */
+const CSRF_EXEMPT = new Set([LOGIN_PATH, GOOGLE_LOGIN_PATH]);
 
 export function setSessionCookie(
   ctx: Ctx,
@@ -73,7 +76,7 @@ export function authHook(ctx: Ctx) {
       }
     }
 
-    if (unsafe && req.auth && req.url.split('?')[0] !== LOGIN_PATH) {
+    if (unsafe && req.auth && !CSRF_EXEMPT.has(req.url.split('?')[0] ?? '')) {
       const header = req.headers['x-csrf-token'];
       if (
         !ctx.sessions.verifyCsrf(

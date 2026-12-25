@@ -25,6 +25,9 @@ table inet panel {
     ip daddr $VM_TARGETS tcp dport 22 accept      # panel hanya keluar ke SSH VM target
     ip daddr $DNS udp dport 53 accept
     ip daddr $DNS tcp dport 53 accept
+    # Hanya bila login Google aktif (GOOGLE_CLIENT_ID diisi): panel perlu HTTPS ke oauth2.googleapis.com.
+    # Alamat IP Google berubah-ubah, jadi yang dibuka port 443 keluar.
+    # tcp dport 443 accept
     # Untuk apt/npm di VM panel sendiri, buka sementara saat update lalu tutup lagi.
   }
   chain forward { type filter hook forward priority 0; policy drop; }

@@ -2,7 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { actor, requireAdmin } from '../../auth/plugin.js';
 import { hashPassword, passwordSchema } from '../../auth/passwords.js';
-import { createUser, getUserById, toPublicUser, type UserRow } from '../../auth/users.js';
+import {
+  createUser,
+  getUserById,
+  toPublicUser,
+  unlinkGoogle,
+  type UserRow,
+} from '../../auth/users.js';
 import type { Ctx } from '../../context.js';
 import { notFound } from '../../errors.js';
 import { notify } from '../notifications/service.js';
@@ -126,6 +132,8 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx): void {
         'UPDATE users SET totp_secret_enc = NULL, totp_enabled = 0, totp_last_step = NULL WHERE id = ?',
       ).run(id);
       db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(id);
+      // Reset adalah langkah pemulihan akun: sambungan Google ikut dilepas.
+      unlinkGoogle(db, id);
     })();
     revokeAccess(id, '2FA direset admin');
     audit.record({
@@ -145,6 +153,7 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx): void {
     db.prepare(
       'UPDATE users SET password_hash = ?, failed_attempts = 0, locked_until = NULL WHERE id = ?',
     ).run(await hashPassword(password), id);
+    unlinkGoogle(db, id);
     revokeAccess(id, 'Password direset admin');
     audit.record({
       userId: actor(req).id,
@@ -153,6 +162,24 @@ export function userRoutes(app: FastifyInstance, ctx: Ctx): void {
       target: user.email,
       result: 'ok',
     });
+    return { ok: true };
+  });
+
+  app.post('/api/users/:id/unlink-google', { onRequest: requireAdmin }, async (req) => {
+    const { id } = idParams.parse(req.params);
+    const user = loadClient(id);
+    if (unlinkGoogle(db, id)) {
+      // Sesi yang mungkin dibuka lewat akun Google itu ikut diputus (preview web tidak disentuh).
+      ctx.sessions.destroyAllForUser(id);
+      ctx.terminals.closeByUser(id, 'Sambungan Google diputus admin');
+      audit.record({
+        userId: actor(req).id,
+        ip: req.ip,
+        action: 'user.unlink_google',
+        target: user.email,
+        result: 'ok',
+      });
+    }
     return { ok: true };
   });
 

@@ -5,6 +5,7 @@ import { Badge, Button, Card, Input, PageHeader, useToast } from '../../componen
 import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
 import { useMe } from '../auth/AuthContext';
+import { GoogleCard } from './GoogleCard';
 
 const MIN_LENGTH = 12;
 
@@ -81,6 +82,8 @@ export function AccountPage() {
             </div>
           </dl>
         </Card>
+
+        <GoogleCard />
 
         <Card>
           <h2 className="mb-1 text-lg font-semibold text-ink">Ganti password</h2>
