@@ -32,6 +32,7 @@ export const READ_FILES = [
   '.env.example',
   '.env.sample',
   '.env.template',
+  'database/seeders/DatabaseSeeder.php',
   'next.config.js',
   'next.config.mjs',
   'next.config.ts',
@@ -170,6 +171,12 @@ export interface PhpInfo {
   frontendBuild: boolean;
   composer: boolean;
   wordpress: boolean;
+  /** Seeder Laravel di source: `custom` ada isinya, `default` bawaan (membuat akun uji), `none` tidak ada/kosong. */
+  seeder: 'none' | 'default' | 'custom';
+  /** Faker hanya ada di require-dev, padahal seeder lazim memakainya. */
+  seedNeedsDev: boolean;
+  /** Source sudah membawa berkas database SQLite (bisa jadi sudah berisi data). */
+  sqliteShipped: boolean;
 }
 
 export interface NodeInfo {
@@ -365,6 +372,15 @@ function envValue(text: string | undefined, key: string): string | null {
 // PHP
 // ---------------------------------------------------------------------------------------------
 
+/** Menilai DatabaseSeeder. Komentar satu baris penuh dan blok komentar diabaikan. */
+function classifySeeder(text: string | undefined): PhpInfo['seeder'] {
+  if (text === undefined) return 'none';
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(\/\/|#(?!\[)).*$/gm, '');
+  if (!/function\s+run\s*\(/.test(code)) return 'none';
+  if (/function\s+run\s*\([^)]*\)\s*(:\s*void\s*)?\{\s*\}/.test(code)) return 'none';
+  return code.includes('test@example.com') ? 'default' : 'custom';
+}
+
 function analyzePhp(snap: Snapshot, a: Analysis): void {
   const composer = parseJson(snap.files.get('composer.json'));
   const require = obj(composer?.require);
@@ -466,6 +482,12 @@ function analyzePhp(snap: Snapshot, a: Analysis): void {
     frontendBuild,
     composer: composer !== null,
     wordpress,
+    seeder: isLaravel
+      ? classifySeeder(snap.files.get('database/seeders/DatabaseSeeder.php'))
+      : 'none',
+    seedNeedsDev:
+      Object.hasOwn(obj(composer?.['require-dev']), 'fakerphp/faker') && !has('fakerphp/faker'),
+    sqliteShipped: snap.markers.has('database/database.sqlite'),
   };
   if (isLaravel)
     a.hints.push(
@@ -500,7 +522,7 @@ function analyzePhp(snap: Snapshot, a: Analysis): void {
     );
   if (wordpress)
     a.warnings.push(
-      'WordPress dikenali. Database dibuat otomatis, tetapi wp-config.php harus diisi (nama database, user, password) lewat menu "Siapkan database" atau installer WordPress.',
+      'WordPress dikenali. Database TIDAK dibuat otomatis: setelah deploy, buat lewat menu "Siapkan database" pada situsnya, lalu isi nama database, user, dan password di installer WordPress.',
     );
 }
 

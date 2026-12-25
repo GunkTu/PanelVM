@@ -130,6 +130,35 @@ describe('Laravel dan PHP', () => {
       },
     });
 
+  it('menilai DatabaseSeeder: bawaan Laravel, buatan sendiri, atau kosong; dan kebutuhan paket dev', () => {
+    const run = (body: string) =>
+      `<?php\nclass DatabaseSeeder extends Seeder\n{\n    public function run(): void\n    {\n${body}\n    }\n}\n`;
+    const seederOf = (text?: string, composer: Record<string, unknown> = {}) =>
+      analyzeSnapshot(
+        snap({
+          files: {
+            'composer.json': json({ require: { 'laravel/framework': '^11.0' }, ...composer }),
+            ...(text ? { 'database/seeders/DatabaseSeeder.php': text } : {}),
+          },
+          markers: ['artisan'],
+        }),
+      ).php!;
+    expect(seederOf().seeder).toBe('none');
+    expect(seederOf(run('')).seeder).toBe('none');
+    // Laravel 10: seluruh isi dikomentari
+    expect(
+      seederOf(run("        // User::factory()->create(['email' => 'test@example.com']);")).seeder,
+    ).toBe('none');
+    expect(
+      seederOf(run("        User::factory()->create(['email' => 'test@example.com']);")).seeder,
+    ).toBe('default');
+    expect(seederOf(run('        $this->call(RoleSeeder::class);')).seeder).toBe('custom');
+    expect(seederOf().seedNeedsDev).toBe(false);
+    expect(seederOf(run(''), { 'require-dev': { 'fakerphp/faker': '^1.23' } }).seedNeedsDev).toBe(
+      true,
+    );
+  });
+
   it('mengenali Laravel, versi PHP yang cocok, dan ekstensi dari composer.json', () => {
     const a = analyzeSnapshot(laravel());
     expect(a).toMatchObject({ family: 'php', framework: 'laravel', label: 'Laravel 11' });

@@ -40,6 +40,7 @@ interface Flags {
   createDb?: boolean;
   buildFrontend?: boolean;
   makeDefault?: boolean;
+  seed?: boolean;
 }
 
 /**
@@ -106,6 +107,7 @@ export function AutoDeployReview({
           optimize: chosen?.optimize,
           createDb: chosen?.createDb,
           buildFrontend: chosen?.buildFrontend,
+          seed: chosen?.seed,
           ...(plan?.defaultSite?.offered
             ? { makeDefault: flags.makeDefault ?? plan.defaultSite.chosen }
             : {}),
@@ -303,6 +305,23 @@ export function AutoDeployReview({
                   />
                   Jalankan migrasi database
                 </label>
+                {plan.seed?.offered && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={flags.seed ?? chosen.seed ?? false}
+                      onChange={(e) => setFlags((f) => ({ ...f, seed: e.target.checked }))}
+                    />
+                    <span>
+                      Isi data awal (db:seed)
+                      <span className="block text-xs text-slate-500">
+                        {plan.seed.note ??
+                          'Dijalankan sekali setelah migrasi, jadi web langsung siap dipakai.'}
+                      </span>
+                    </span>
+                  </label>
+                )}
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"

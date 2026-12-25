@@ -41,6 +41,8 @@ export interface SessionView {
     port: number | null;
     /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
     main?: boolean;
+    /** Deploy berhasil tetapi ada yang perlu ditindaklanjuti. */
+    warning?: string;
   } | null;
   created: boolean;
   /** Proyek yang sedang diperbarui (sesi "Perbarui"); null/tidak ada = deploy baru. */
@@ -150,6 +152,7 @@ export interface PlanData {
     migrate: boolean;
     optimize: boolean;
     createDb: boolean;
+    seed?: boolean;
     buildFrontend: boolean;
   };
   phpChoices: { version: string; installed: boolean }[];
@@ -158,6 +161,7 @@ export interface PlanData {
   steps: string[];
   /** Pilihan "situs utama" Nginx: ditawarkan hanya bila belum ada situs utama lain. */
   defaultSite?: { offered: boolean; chosen: boolean; note: string | null };
+  seed?: { offered: boolean; note: string | null };
 }
 
 export interface PlanResponse {
@@ -175,6 +179,7 @@ export interface PlanChoices {
   createDb?: boolean;
   buildFrontend?: boolean;
   makeDefault?: boolean;
+  seed?: boolean;
 }
 
 /** Aturan sama dengan server (yang tetap memeriksa ulang). */

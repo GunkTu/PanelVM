@@ -256,6 +256,31 @@ describe('Deploy Otomatis', () => {
     expect((await toDeploy(calls2))['makeDefault']).toBe(false);
   });
 
+  it('data awal: ditawarkan bila ada seeder, tercentang, dan ikut terkirim saat Deploy', async () => {
+    const base = plan().plan;
+    const calls = setup({
+      plan: plan({
+        chosen: { ...base.chosen, seed: true },
+        seed: { offered: true, note: null },
+      }),
+    });
+    await toReview();
+    const box = (await screen.findByRole(
+      'checkbox',
+      { name: /Isi data awal/ },
+      { timeout: 4000 },
+    )) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    expect((await toDeploy(calls))['seed']).toBe(true);
+  });
+
+  it('data awal: tanpa seeder tidak ada pilihannya', async () => {
+    setup({ plan: plan({ seed: { offered: false, note: null } }) });
+    await toReview();
+    await screen.findByRole('checkbox', { name: /Jalankan migrasi/ }, { timeout: 4000 });
+    expect(screen.queryByRole('checkbox', { name: /Isi data awal/ })).toBeNull();
+  });
+
   it('sudah ada situs utama lain: hanya catatan, tanpa pilihan, dan Deploy tidak mengirim makeDefault', async () => {
     const note =
       'Situs utama VM ini sudah ada (lama.contoh.com) dan tidak diganti oleh deploy ini.';

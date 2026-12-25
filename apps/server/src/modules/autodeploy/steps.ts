@@ -14,6 +14,7 @@ import {
   stepEnvFromExample,
   stepKeyGenerate,
   stepMigrate,
+  stepSeed,
   stepOptimize,
   stepOwner,
   stepReloadFpm,
@@ -231,6 +232,9 @@ export interface PhpFinishInput {
   sqlite: boolean;
   migrate: boolean;
   optimize: boolean;
+  seed?: boolean;
+  seedNeedsDev?: boolean;
+  onSeedFail?: () => void;
 }
 
 /** Build aset frontend (Vite/Mix) sebagai www-data lalu bersihkan node_modules dan folder sementara. */
@@ -256,6 +260,26 @@ export function frontendBuildSteps(root: string): Step[] {
   ];
 }
 
+/**
+ * Isi data awal. Gagalnya seed tidak menggagalkan deploy: situsnya sudah jadi dan seed bisa diulang lewat Artisan.
+ * Bila faker hanya ada di require-dev, paket dev dipasang sementara lalu dilepas lagi.
+ */
+function seedSteps(root: string, v: string, needsDev: boolean, onFail?: () => void): Step[] {
+  const seed: Step = {
+    ...stepSeed(root, v),
+    tolerateFail: true,
+    failNote:
+      'Data awal belum terisi. Situs tetap ter-deploy; perbaiki seeder lalu jalankan lewat Situs Web > menu situs > Artisan > db:seed.',
+    ...(onFail ? { onFail } : {}),
+  };
+  if (!needsDev) return [seed];
+  return [
+    { ...stepComposerInstall(root, v, true), tolerateFail: true },
+    seed,
+    { ...stepComposerInstall(root, v), title: 'Lepas lagi paket dev' },
+  ];
+}
+
 /** Composer, build frontend, artisan, izin file, dan muat ulang PHP-FPM, dalam urutan yang benar. */
 export function phpFinishSteps(i: PhpFinishInput): Step[] {
   const root = siteRoot(i.domain);
@@ -276,6 +300,7 @@ export function phpFinishSteps(i: PhpFinishInput): Step[] {
         ]),
       });
     if (i.migrate) steps.push(stepMigrate(root, v));
+    if (i.seed) steps.push(...seedSteps(root, v, !!i.seedNeedsDev, i.onSeedFail));
     if (i.optimize) steps.push(stepOptimize(root, v));
   }
   steps.push(stepOwner(root));

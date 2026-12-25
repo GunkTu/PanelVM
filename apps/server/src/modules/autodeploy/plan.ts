@@ -38,6 +38,8 @@ export interface Choices {
   optimize?: boolean;
   createDb?: boolean;
   buildFrontend?: boolean;
+  /** Isi data awal (`db:seed`) setelah migrasi pada deploy pertama. */
+  seed?: boolean;
 }
 
 export type DepState = 'ok' | 'install' | 'warn' | 'blocked';
@@ -64,7 +66,10 @@ export interface DeployPlan {
     optimize: boolean;
     createDb: boolean;
     buildFrontend: boolean;
+    seed: boolean;
   };
+  /** Pilihan "isi data awal": hanya ditawarkan bila source punya seeder dan migrasi dijalankan. */
+  seed: { offered: boolean; note: string | null };
   /** Versi PHP yang boleh dipilih pengguna. */
   phpChoices: { version: string; installed: boolean }[];
   /** Perlu memilih web server (Nginx dan Apache sama-sama terpasang). */
@@ -142,7 +147,9 @@ export function planDeploy(a: Analysis, s: VmState, c: Choices): DeployPlan {
       optimize: false,
       createDb: false,
       buildFrontend: false,
+      seed: false,
     },
+    seed: { offered: false, note: null },
     phpChoices: [],
     needWebServerChoice: false,
     domain: 'none',
@@ -449,6 +456,17 @@ export function planDeploy(a: Analysis, s: VmState, c: Choices): DeployPlan {
         ? (c.migrate ?? true)
         : false;
     plan.chosen.optimize = laravel ? (c.optimize ?? true) : false;
+    if (plan.chosen.migrate && p.seeder !== 'none') {
+      // Bawaan menyala, kecuali berisiko: akun uji berpassword umum, atau data SQLite yang bisa dobel.
+      const note =
+        p.seeder === 'default'
+          ? 'Seeder ini membuat akun uji test@example.com dengan password "password". Centang hanya bila memang mau, lalu segera ganti atau hapus akun itu.'
+          : p.db === 'sqlite' && p.sqliteShipped
+            ? 'Source sudah membawa berkas database SQLite. Centang hanya bila isinya masih kosong, supaya data tidak dobel.'
+            : null;
+      plan.seed = { offered: true, note };
+      plan.chosen.seed = c.seed ?? note === null;
+    }
     if (laravel && p.db === 'mysql' && !plan.chosen.createDb)
       plan.warnings.push(
         'Database tidak dibuat otomatis, jadi migrasi dilewati. Siapkan database lewat tombol "Siapkan database" lalu jalankan migrasi.',
@@ -535,6 +553,7 @@ function describeSteps(a: Analysis, plan: DeployPlan, c: Choices): string[] {
       if (plan.chosen.createDb)
         out.push('Membuat database dan user khusus, lalu mengisi DB_* di .env.');
       if (plan.chosen.migrate) out.push('Menjalankan migrasi database.');
+      if (plan.chosen.seed) out.push('Mengisi data awal (db:seed).');
       if (plan.chosen.optimize) out.push('Cache konfigurasi, route, dan view.');
     }
   } else if (a.family === 'node-server' && a.node) {

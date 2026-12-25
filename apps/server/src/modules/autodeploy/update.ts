@@ -345,6 +345,8 @@ export function planUpdate(
     ...(project.webServer ? { webServer: project.webServer } : {}),
     // Hanya agar perencana tidak menulis peringatan "database tidak dibuat"; pembaruan tidak pernah membuat database.
     createDb: true,
+    // Data awal hanya diisi saat deploy pertama; mengulanginya saat pembaruan bisa menggandakan data.
+    seed: false,
     ...(o.buildFrontend !== undefined ? { buildFrontend: o.buildFrontend } : {}),
   };
   const base = planDeploy(a, state, choices);

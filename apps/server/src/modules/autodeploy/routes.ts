@@ -118,6 +118,8 @@ export interface Session {
     port: number | null;
     /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
     main: boolean;
+    /** Deploy berhasil tetapi ada yang perlu ditindaklanjuti (mis. data awal gagal diisi). */
+    warning?: string;
   } | null;
   touched: number;
 }
@@ -163,6 +165,7 @@ const choicesShape = {
   optimize: z.boolean().optional(),
   createDb: z.boolean().optional(),
   buildFrontend: z.boolean().optional(),
+  seed: z.boolean().optional(),
   /** Jadikan situs utama Nginx. Bila tidak dikirim: ya, selama ditawarkan (lihat defaultSiteView). */
   makeDefault: z.boolean().optional(),
 };
@@ -184,6 +187,7 @@ const toChoices = (b: z.infer<typeof planBody>): Choices => ({
   ...(b.optimize !== undefined ? { optimize: b.optimize } : {}),
   ...(b.createDb !== undefined ? { createDb: b.createDb } : {}),
   ...(b.buildFrontend !== undefined ? { buildFrontend: b.buildFrontend } : {}),
+  ...(b.seed !== undefined ? { seed: b.seed } : {}),
 });
 
 const userMessage = (e: unknown): string =>
@@ -1155,6 +1159,13 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       sqlite: p.db === 'sqlite',
                       migrate: plan.chosen.migrate,
                       optimize: plan.chosen.optimize,
+                      seed: plan.chosen.seed,
+                      seedNeedsDev: p.seedNeedsDev,
+                      onSeedFail: () => {
+                        if (s.result)
+                          s.result.warning =
+                            'Data awal (db:seed) gagal diisi. Situsnya sudah jalan; lihat log untuk penyebabnya, lalu jalankan lagi lewat menu situs > Artisan > db:seed.';
+                      },
                     }),
                   );
                 } else if ((a.family === 'static' || a.family === 'node-static') && domain) {
@@ -1275,7 +1286,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                 log(
                   `\n[SELESAI] Deploy otomatis berhasil${domain ? `: ${domain}` : ''}.${
                     appFamily && !domain ? ' Aplikasi berjalan di 127.0.0.1 (tanpa domain).' : ''
-                  }\n`,
+                  }${s.result?.warning ? ' Data awal belum terisi; lihat peringatan di atas.' : ''}\n`,
                 );
               });
               s.status = 'done';

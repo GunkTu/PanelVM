@@ -130,6 +130,49 @@ const django = () =>
 
 const OK_PHP = ['mbstring', 'xml', 'curl', 'zip', 'pdo_mysql', 'mysqli', 'bcmath', 'intl', 'gd'];
 
+describe('planDeploy: data awal (db:seed)', () => {
+  const withSeeder = (body: string, env = 'DB_CONNECTION=mysql\n', markers: string[] = []) =>
+    analyzeSnapshot(
+      snap({
+        files: {
+          'composer.json': json({ require: { 'laravel/framework': '^11.0' } }),
+          '.env.example': env,
+          'database/seeders/DatabaseSeeder.php': `<?php\nclass DatabaseSeeder {\n  public function run(): void {\n    ${body}\n  }\n}\n`,
+        },
+        markers: ['artisan', ...markers],
+      }),
+    );
+  const plan = (a: ReturnType<typeof withSeeder>, c: Record<string, unknown> = {}) =>
+    planDeploy(a, vm({ phpInRepo: ['8.2'] }), { domain: 'app.test', ...c });
+
+  it('seeder buatan sendiri: ditawarkan dan menyala; bisa dimatikan', () => {
+    const a = withSeeder('$this->call(RoleSeeder::class);');
+    expect(plan(a).chosen.seed).toBe(true);
+    expect(plan(a).seed).toEqual({ offered: true, note: null });
+    expect(plan(a).steps.join(' ')).toContain('db:seed');
+    expect(plan(a, { seed: false }).chosen.seed).toBe(false);
+  });
+
+  it('seeder bawaan (akun uji berpassword umum): mati kecuali dicentang', () => {
+    const a = withSeeder("User::factory()->create(['email' => 'test@example.com']);");
+    expect(plan(a).chosen.seed).toBe(false);
+    expect(plan(a).seed.note).toContain('password');
+    expect(plan(a, { seed: true }).chosen.seed).toBe(true);
+  });
+
+  it('tanpa migrasi tidak ada seed walau dipaksa; SQLite bawaan tidak otomatis', () => {
+    const a = withSeeder('$this->call(RoleSeeder::class);');
+    const off = plan(a, { createDb: false, seed: true });
+    expect(off.chosen.seed).toBe(false);
+    expect(off.seed.offered).toBe(false);
+    const lite = withSeeder('$this->call(A::class);', 'DB_CONNECTION=sqlite\n', [
+      'database/database.sqlite',
+    ]);
+    expect(plan(lite).chosen.seed).toBe(false);
+    expect(plan(lite).seed.offered).toBe(true);
+  });
+});
+
 describe('planDeploy: Laravel', () => {
   it('VM kosong: memasang web server, PHP, composer, MariaDB dan alat dasar', () => {
     const a = laravel();

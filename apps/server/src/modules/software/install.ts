@@ -20,6 +20,10 @@ export interface Step {
   timeoutMs?: number;
   /** Bila gagal hanya dicatat sebagai peringatan (mis. systemctl di VM tanpa systemd). */
   tolerateFail?: boolean;
+  /** Pesan peringatan khusus bila langkah `tolerateFail` gagal (menggantikan pesan umum). */
+  failNote?: string;
+  /** Dipanggil bila langkah `tolerateFail` gagal, supaya pemanggil bisa memberi tahu pengguna. */
+  onFail?: () => void;
   /** Jangan cetak perintah lengkap di log (mis. skrip panjang atau URL). */
   hideCommand?: boolean;
   /** Pemeriksaan prasyarat sebelum langkah ini; bila belum terpenuhi, job berhenti menunggu pengguna. */
@@ -466,8 +470,9 @@ export async function runSteps(
     });
     if (r.code !== 0) {
       if (st.tolerateFail) {
+        st.onFail?.();
         log(
-          `[peringatan] langkah ini gagal (kode ${r.code}) tetapi proses dilanjutkan. Periksa layanan secara manual bila perlu.\n`,
+          `[peringatan] langkah ini gagal (kode ${r.code}) tetapi proses dilanjutkan. ${st.failNote ?? 'Periksa layanan secara manual bila perlu.'}\n`,
         );
         continue;
       }

@@ -144,8 +144,10 @@ export const stepWritableDirs = (root: string): Step => ({
   ]),
 });
 
-export const stepComposerInstall = (root: string, v: string): Step => ({
-  title: 'Composer install (tanpa dev, autoload dioptimalkan)',
+export const stepComposerInstall = (root: string, v: string, dev = false): Step => ({
+  title: dev
+    ? 'Composer install dengan paket dev (sementara)'
+    : 'Composer install (tanpa dev, autoload dioptimalkan)',
   argv: [
     'sh',
     '-c',
@@ -154,7 +156,7 @@ export const stepComposerInstall = (root: string, v: string): Step => ({
     root,
     ...composerIn(root, v, [
       'install',
-      '--no-dev',
+      ...(dev ? [] : ['--no-dev']),
       '--optimize-autoloader',
       '--no-interaction',
       '--no-progress',

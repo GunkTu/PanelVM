@@ -420,6 +420,14 @@ function SessionPanel({
                     Kelola, edit .env, atau lihat lognya dari tab proyeknya. Versi barunya nanti
                     bisa dipasang lewat tombol Perbarui di daftar proyek.
                   </p>
+                  {s.result?.warning && (
+                    <p
+                      role="alert"
+                      className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                    >
+                      {s.result.warning}
+                    </p>
+                  )}
                   {s.analysis && (
                     <ButtonLink
                       className="mt-3"

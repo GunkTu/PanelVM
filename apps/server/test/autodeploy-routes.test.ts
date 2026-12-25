@@ -432,6 +432,47 @@ describe('deploy Laravel', () => {
     );
   });
 
+  const seededSnap = (): Snap => {
+    const s = laravelSnap();
+    s.files['database/seeders/DatabaseSeeder.php'] =
+      '<?php\nclass DatabaseSeeder {\n  public function run(): void { $this->call(RoleSeeder::class); }\n}\n';
+    return s;
+  };
+
+  it('seeder buatan sendiri dijalankan otomatis sesudah migrasi', async () => {
+    reset();
+    const { id } = await analyze('berdata', seededSnap());
+    reset();
+    const r = await call(app, owner, 'POST', url(`/${id}/start`), {
+      domain: 'berdata.contoh.com',
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const job = await done(owner, vmId, r.json().job.id);
+    expect(job.status, job.log).toBe('succeeded');
+    const c = cmds();
+    const migrate = c.findIndex((x) => /'migrate' '--force'/.test(x));
+    expect(c.findIndex((x) => /'db:seed' '--force'/.test(x))).toBeGreaterThan(migrate);
+    const s = (await call(app, owner, 'GET', url(`/${id}`))).json().session;
+    expect(s.result.warning).toBeUndefined();
+  });
+
+  it('seed gagal: deploy tetap sukses dan pengguna diberi tahu', async () => {
+    reset();
+    const { id } = await analyze('gagalseed', seededSnap());
+    reset();
+    failCommand = /db:seed/;
+    const r = await call(app, owner, 'POST', url(`/${id}/start`), {
+      domain: 'gagalseed.contoh.com',
+    });
+    const job = await done(owner, vmId, r.json().job.id);
+    expect(job.status, job.log).toBe('succeeded');
+    expect(job.log).toContain('Data awal belum terisi');
+    const s = (await call(app, owner, 'GET', url(`/${id}`))).json().session;
+    expect(s.status).toBe('done');
+    expect(s.result.warning).toContain('db:seed');
+    failCommand = null;
+  });
+
   it('database dibuat otomatis: password hanya di stdin dan .env; tidak masuk perintah, log, maupun audit', async () => {
     reset();
     const a = auditMark();

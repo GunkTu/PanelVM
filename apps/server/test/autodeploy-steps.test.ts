@@ -249,6 +249,37 @@ describe('siteCopySteps dan phpFinishSteps', () => {
     expect(idx(steps, /Hapus node_modules/)).toBeGreaterThan(idx(steps, /npm run build/));
   });
 
+  it('seed: setelah migrasi, sebelum cache; gagalnya tidak menggagalkan deploy', () => {
+    const base = {
+      domain: 'a.contoh.com',
+      kind: 'laravel' as const,
+      phpVersion: '8.3',
+      composer: true,
+      frontendBuild: false,
+      sqlite: false,
+      migrate: true,
+      optimize: true,
+      seed: true,
+    };
+    const plain = phpFinishSteps(base);
+    const seedAt = idx(plain, /db:seed/);
+    expect(seedAt).toBeGreaterThan(idx(plain, /migrasi/));
+    expect(seedAt).toBeLessThan(idx(plain, /Cache konfigurasi/));
+    expect(plain[seedAt]!.tolerateFail).toBe(true);
+    expect(idx(plain, /paket dev/)).toBe(-1);
+
+    const dev = phpFinishSteps({ ...base, seedNeedsDev: true });
+    const install = idx(dev, /dengan paket dev/);
+    const remove = idx(dev, /Lepas lagi paket dev/);
+    expect(install).toBeGreaterThan(idx(dev, /migrasi/));
+    expect(idx(dev, /db:seed/)).toBeGreaterThan(install);
+    expect(remove).toBeGreaterThan(idx(dev, /db:seed/));
+    expect(cmd(dev[install]!)).not.toContain('--no-dev');
+    expect(cmd(dev[remove]!)).toContain('--no-dev');
+    // paket dev tidak boleh tertinggal diam-diam
+    expect(dev[remove]!.tolerateFail).toBeFalsy();
+  });
+
   it('tanpa build/migrasi: langkah itu tidak ada; SQLite menyiapkan berkas sebelum migrasi', () => {
     const none = phpFinishSteps({
       domain: 'a.contoh.com',
