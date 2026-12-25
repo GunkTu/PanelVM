@@ -67,9 +67,19 @@ export interface SoftwareStatus {
     available: boolean;
     conflict?: string;
   }[];
-  php: { repoInstalled: boolean; versions: VersionedItem[] };
+  php: {
+    /** Repositori tambahan aktif DAN benar-benar memberi lebih dari satu versi. */
+    repoInstalled: boolean;
+    /** Masih PPA lama, atau repositorinya tidak memberi versi tambahan. */
+    repoNeedsFix: boolean;
+    versions: VersionedItem[];
+  };
   postgres: { versions: VersionedItem[] };
 }
+
+/** Cetak "sury" bila sumber deb.sury.org terdaftar, dan "ppa" bila PPA lama ondrej/php masih ada. */
+const PHP_SOURCE_PROBE =
+  'cd /etc/apt 2>/dev/null || exit 0; grep -qs "packages\\.sury\\.org/php" sources.list sources.list.d/*.list sources.list.d/*.sources && echo sury; for f in sources.list.d/ondrej-ubuntu-php-*; do [ -e "$f" ] && { echo ppa; break; }; done; exit 0';
 
 const run = (ssh: SshClient, argv: string[], opts: Pick<ExecOptions, 'sudo'>, timeoutMs = 30_000) =>
   execRemote(ssh, argv, { ...opts, timeoutMs }).catch(() => ({
@@ -145,7 +155,7 @@ export async function collectStatus(
         ],
         opts,
       ),
-      run(ssh, ['sh', '-c', 'ls /etc/apt/sources.list.d 2>/dev/null'], opts),
+      run(ssh, ['sh', '-c', PHP_SOURCE_PROBE], opts),
     ]);
 
   const os = parseOsRelease(osr.stdout);
@@ -207,7 +217,11 @@ export async function collectStatus(
     ...(extra.conflict ? { conflict: extra.conflict } : {}),
   });
 
-  const repoInstalled = /(ondrej|sury)/i.test(repoList.stdout);
+  const sources = repoList.stdout.split('\n').map((s) => s.trim());
+  // OS bawaan hanya punya satu versi PHP, jadi repositori tambahan yang bekerja memberi minimal dua.
+  const extraLoaded = phpAvail.stdout.split('\n').filter((l) => /^php\d+\.\d+-fpm\b/.test(l));
+  const repoInstalled = sources.includes('sury') && extraLoaded.length >= 2;
+  const repoNeedsFix = sources.includes('ppa') || (sources.includes('sury') && !repoInstalled);
 
   return {
     os,
@@ -302,7 +316,7 @@ export async function collectStatus(
       // Repositori Cloudflare juga ditambahkan saat pemasangan.
       row('cloudflared', installed.has('cloudflared'), installed.get('cloudflared') ?? null, null),
     ],
-    php: { repoInstalled, versions: [...phpVersions.values()].sort(byVersion) },
+    php: { repoInstalled, repoNeedsFix, versions: [...phpVersions.values()].sort(byVersion) },
     postgres: { versions: [...pgVersions.values()].sort(byVersion) },
   };
 }

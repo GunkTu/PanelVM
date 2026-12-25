@@ -108,6 +108,31 @@ rm -f composer-setup.php
 composer --version
 `;
 
+const PHP_KEYRING = '/usr/share/keyrings/debsuryorg-archive-keyring.gpg';
+
+/** Sumber PHP lama (PPA ondrej/php dan php.list buatan panel). Dibuang agar tidak bertabrakan dengan yang baru. */
+export const REMOVE_OLD_PHP_SOURCES =
+  'cd /etc/apt/sources.list.d && rm -f -- ondrej-ubuntu-php-*.list ondrej-ubuntu-php-*.sources ondrej-ubuntu-php-*.save php.list';
+
+/**
+ * Tulis sumber deb.sury.org (isi dari stdin), muat daftar paketnya, lalu pastikan versi PHP memang bertambah.
+ * `apt-get update` tetap keluar 0 walau sebuah sumber gagal dimuat atau kosong, jadi hasilnya harus diperiksa
+ * (OS bawaan hanya punya satu versi PHP). Bila gagal, sumber yang baru ditulis dibuang lagi.
+ */
+export const PHP_REPO_SCRIPT = `set -e
+f=/etc/apt/sources.list.d/php.sources
+cat > "$f"
+list() { apt-cache search --names-only '^php[0-9]+\\.[0-9]+-fpm$' | cut -d- -f1 | sort -V; }
+if apt-get update -q --allow-releaseinfo-change && [ "$(list | wc -l)" -ge 2 ]; then
+  echo "Versi PHP yang tersedia sekarang: $(list | tr '\\n' ' ')"
+  exit 0
+fi
+rm -f "$f"
+apt-get update -q --allow-releaseinfo-change >/dev/null 2>&1 || true
+echo "Repositori PHP tidak memberi versi tambahan, jadi dilepas lagi. Periksa baris W: atau E: di atas: biasanya VM tidak bisa menjangkau packages.sury.org, atau rilis OS ini belum didukung." >&2
+exit 1
+`;
+
 /** Paket yang harus ada setelah langkah selesai (diperiksa ulang lewat dpkg). */
 export interface Plan {
   steps: Step[];
@@ -357,56 +382,46 @@ export function buildPlan(
       };
 
     case 'php-repo': {
-      if (os.id === 'ubuntu') {
-        return {
-          steps: [
-            aptUpdate(),
-            aptInstall('Pasang software-properties-common', [
-              'software-properties-common',
-              'ca-certificates',
-            ]),
-            {
-              title: 'Tambahkan PPA ondrej/php',
-              argv: ['add-apt-repository', '-y', 'ppa:ondrej/php'],
-              env: APT_ENV,
-              timeoutMs: 5 * 60_000,
-            },
-            aptUpdate(),
-          ],
-          verifyPackages: [],
-        };
-      }
+      // Cara resmi deb.sury.org (packages.sury.org/php/README.txt), sama untuk Debian dan Ubuntu. PPA
+      // ppa:ondrej/php tidak dipakai lagi: sudah dibekukan dan tidak berisi paket untuk Ubuntu 26.04.
       if (!/^[a-z]+$/.test(os.codename))
         throw new AppError(
           400,
           'codename',
-          'Codename rilis Debian VM tidak terdeteksi, jadi repositori PHP tidak bisa ditambahkan otomatis.',
+          'Codename rilis OS VM tidak terdeteksi, jadi repositori PHP tidak bisa ditambahkan otomatis.',
         );
-      const list = '/etc/apt/sources.list.d/php.list';
-      const keyring = '/usr/share/keyrings/deb.sury.org-php.gpg';
+      // Di folder milik root, bukan /tmp, agar isinya tidak bisa ditukar pengguna lain sebelum dipasang.
+      const deb = '/var/cache/debsuryorg-archive-keyring.deb';
       return {
         steps: [
+          {
+            title: 'Lepas sumber PHP lama (bila ada)',
+            argv: ['sh', '-c', REMOVE_OLD_PHP_SOURCES],
+            hideCommand: true,
+          },
           aptUpdate(),
-          aptInstall('Pasang prasyarat', ['lsb-release', 'ca-certificates', 'curl']),
+          aptInstall('Pasang prasyarat', ['ca-certificates', 'curl']),
           {
             title: 'Unduh paket keyring repositori',
             argv: [
               'curl',
               '-fsSL',
               '-o',
-              '/tmp/debsuryorg-archive-keyring.deb',
+              deb,
               'https://packages.sury.org/debsuryorg-archive-keyring.deb',
             ],
             timeoutMs: 120_000,
           },
-          { title: 'Pasang keyring', argv: ['dpkg', '-i', '/tmp/debsuryorg-archive-keyring.deb'] },
-          { title: 'Periksa keyring terpasang', argv: ['test', '-f', keyring] },
+          { title: 'Pasang keyring', argv: ['dpkg', '-i', deb] },
+          { title: 'Periksa keyring terpasang', argv: ['test', '-f', PHP_KEYRING] },
           {
-            title: 'Tulis daftar sumber paket',
-            argv: ['tee', list],
-            stdin: `deb [signed-by=${keyring}] https://packages.sury.org/php/ ${os.codename} main\n`,
+            title: 'Aktifkan repositori dan periksa versi PHP',
+            argv: ['sh', '-c', PHP_REPO_SCRIPT],
+            stdin: `Types: deb\nURIs: https://packages.sury.org/php/\nSuites: ${os.codename}\nComponents: main\nSigned-By: ${PHP_KEYRING}\n`,
+            env: APT_ENV,
+            timeoutMs: APT_TIMEOUT,
+            hideCommand: true,
           },
-          aptUpdate(),
         ],
         verifyPackages: [],
       };

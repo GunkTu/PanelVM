@@ -75,6 +75,7 @@ function vm(o: VmOpts = {}): VmState {
       })),
       php: {
         repoInstalled: o.repoInstalled ?? false,
+        repoNeedsFix: false,
         versions: [...phpVersions].map((version) => ({
           version,
           installed: version in (o.php ?? {}),

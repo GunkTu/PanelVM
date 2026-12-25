@@ -36,7 +36,7 @@ interface Versioned {
 interface Status {
   os: { id: string; pretty: string; supported: boolean };
   items: Item[];
-  php: { repoInstalled: boolean; versions: Versioned[] };
+  php: { repoInstalled: boolean; repoNeedsFix: boolean; versions: Versioned[] };
   postgres: { versions: Versioned[] };
 }
 
@@ -243,7 +243,9 @@ export function SoftwarePage() {
             <div className="card p-5 sm:col-span-2 xl:col-span-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-ink">PHP (FPM)</span>
-                {s.php.repoInstalled ? (
+                {s.php.repoNeedsFix ? (
+                  <Badge tone="warning">Repositori perlu diperbaiki</Badge>
+                ) : s.php.repoInstalled ? (
                   <Badge tone="info">Repositori tambahan aktif</Badge>
                 ) : (
                   <Badge tone="neutral">Versi bawaan OS</Badge>
@@ -305,10 +307,12 @@ export function SoftwarePage() {
                   ))}
                 </div>
               </fieldset>
-              {!s.php.repoInstalled && (
+              {(s.php.repoNeedsFix || !s.php.repoInstalled) && (
                 <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm">
                   <p>
-                    Butuh versi PHP selain bawaan OS? Aktifkan repositori tambahan (Ondřej Surý).
+                    {s.php.repoNeedsFix
+                      ? 'Repositori PHP di VM ini masih sumber lama atau tidak memberi versi tambahan. Tekan Perbaiki untuk menggantinya dengan sumber resmi yang baru.'
+                      : 'Butuh versi PHP selain bawaan OS? Aktifkan repositori tambahan (Ondřej Surý).'}
                   </p>
                   <Button
                     variant="secondary"
@@ -316,7 +320,9 @@ export function SoftwarePage() {
                     disabled={busy || !s.os.supported}
                     onClick={() => setRepoModal(true)}
                   >
-                    Aktifkan repositori PHP tambahan
+                    {s.php.repoNeedsFix
+                      ? 'Perbaiki repositori PHP'
+                      : 'Aktifkan repositori PHP tambahan'}
                   </Button>
                 </div>
               )}
@@ -428,7 +434,8 @@ export function SoftwarePage() {
         <p>
           Ini menambahkan sumber paket <strong>pihak ketiga</strong> (Ondřej Surý, pemelihara paket
           PHP Debian) ke VM ini agar banyak versi PHP bisa dipasang. Paket dari sumber ini berjalan
-          dengan hak root saat dipasang.
+          dengan hak root saat dipasang. Bila sumber lama (PPA ondrej/php) masih ada, sumber itu
+          dilepas; PHP yang sudah terpasang tidak dihapus.
         </p>
         <label className="mt-3 flex items-start gap-2">
           <input

@@ -96,6 +96,7 @@ function vm(
       })),
       php: {
         repoInstalled: false,
+        repoNeedsFix: false,
         versions: Object.keys(o.php ?? {}).map((version) => ({
           version,
           installed: true,

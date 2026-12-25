@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { AppError } from '../src/errors.js';
-import { buildPlan, COMPOSER_SCRIPT } from '../src/modules/software/install.js';
+import {
+  buildPlan,
+  COMPOSER_SCRIPT,
+  PHP_REPO_SCRIPT,
+  REMOVE_OLD_PHP_SOURCES,
+} from '../src/modules/software/install.js';
 import { parseDpkg, parseOsRelease, parsePolicy } from '../src/modules/software/status.js';
 
 const ubuntu = parseOsRelease(
@@ -99,19 +104,36 @@ describe('buildPlan', () => {
     ]);
   });
 
-  it('repositori PHP: Ubuntu pakai PPA, Debian pakai keyring + sources dengan codename tervalidasi', () => {
-    const u = buildPlan({ item: 'php-repo' }, ubuntu, ctx);
-    expect(u.steps.some((s) => s.argv.join(' ') === 'add-apt-repository -y ppa:ondrej/php')).toBe(
-      true,
-    );
-    const d = buildPlan({ item: 'php-repo' }, debian, ctx);
-    const write = d.steps.find((s) => s.argv[0] === 'tee')!;
-    expect(write.stdin).toBe(
-      'deb [signed-by=/usr/share/keyrings/deb.sury.org-php.gpg] https://packages.sury.org/php/ bookworm main\n',
-    );
+  it('repositori PHP: sumber resmi deb.sury.org untuk Ubuntu maupun Debian, PPA lama dilepas dulu', () => {
+    for (const [os, codename] of [
+      [ubuntu, 'noble'],
+      [debian, 'bookworm'],
+    ] as const) {
+      const steps = buildPlan({ item: 'php-repo' }, os, ctx).steps;
+      // Sumber lama dibuang SEBELUM apt-get update pertama.
+      expect(steps[0]!.argv).toEqual(['sh', '-c', REMOVE_OLD_PHP_SOURCES]);
+      expect(steps[1]!.argv[1]).toBe('update');
+      expect(steps.some((s) => s.argv.join(' ').includes('ppa:'))).toBe(false);
+      const write = steps.at(-1)!;
+      expect(write.argv).toEqual(['sh', '-c', PHP_REPO_SCRIPT]);
+      expect(write.stdin).toBe(
+        `Types: deb\nURIs: https://packages.sury.org/php/\nSuites: ${codename}\nComponents: main\nSigned-By: /usr/share/keyrings/debsuryorg-archive-keyring.gpg\n`,
+      );
+      // Berkas paket kunci tidak diunduh ke /tmp.
+      expect(steps.some((s) => s.argv.some((a) => a.startsWith('/tmp/')))).toBe(false);
+    }
     expect(() => buildPlan({ item: 'php-repo' }, { ...debian, codename: 'x; id' }, ctx)).toThrow(
       /Codename/,
     );
+  });
+
+  it('repositori PHP gagal bila versi tidak bertambah, dan sumbernya dibuang lagi', () => {
+    expect(PHP_REPO_SCRIPT).toContain('-ge 2');
+    expect(PHP_REPO_SCRIPT).toContain('rm -f "$f"');
+    expect(PHP_REPO_SCRIPT).toContain('exit 1');
+    // Pola yang dihapus hanya milik PPA ondrej/php dan php.list buatan panel.
+    expect(REMOVE_OLD_PHP_SOURCES).toContain('ondrej-ubuntu-php-*.sources');
+    expect(REMOVE_OLD_PHP_SOURCES).not.toMatch(/rm [^;]*\s\*(\s|$)/);
   });
 
   it('semua perintah adalah argv tetap; skrip composer statis dan memverifikasi checksum', () => {
