@@ -51,6 +51,7 @@ interface SiteRow {
   web_server: 'nginx' | 'apache';
   doc_root: string | null;
   is_default: number;
+  listen_port: number | null;
   created_at: number;
   git_url: string | null;
   git_branch: string | null;
@@ -65,6 +66,7 @@ interface TaskRow {
   name: string;
   domain: string | null;
   runtime: string;
+  public_port: number | null;
   workdir: string;
   command: string;
   install_cmd: string | null;
@@ -166,6 +168,15 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
     };
   };
 
+  /** Port akses tambahan yang tercatat; pembaruan tidak mengubahnya. */
+  const accessPortOf = (kind: 'site' | 'app', id: string): number | null => {
+    const sql =
+      kind === 'site'
+        ? 'SELECT listen_port AS p FROM sites WHERE id = ?'
+        : 'SELECT public_port AS p FROM vm_tasks WHERE id = ?';
+    return (db.prepare(sql).get(id) as { p: number | null } | undefined)?.p ?? null;
+  };
+
   const loadProject = (vm: VmRow, ref: string): UpdateProject => {
     const parsed = parseProjectRef(ref);
     if (!parsed) throw notFound('Proyek');
@@ -189,7 +200,12 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
 
   const publicProject = (
     p: UpdateProject,
-    row: { isDefault: boolean; createdAt: number; updatedAt: number | null },
+    row: {
+      isDefault: boolean;
+      accessPort: number | null;
+      createdAt: number;
+      updatedAt: number | null;
+    },
   ) => ({
     ref: p.ref,
     kind: p.kind,
@@ -203,6 +219,7 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
     git: p.gitUrl ? { url: p.gitUrl, branch: p.gitBranch ?? 'main' } : null,
     keep: p.keep,
     main: row.isDefault,
+    accessPort: row.accessPort,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   });
@@ -227,6 +244,7 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
         ? [
             publicProject(p, {
               isDefault: row.is_default === 1,
+              accessPort: row.listen_port,
               createdAt: row.created_at,
               updatedAt: row.updated_at,
             }),
@@ -243,6 +261,7 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
         ? [
             publicProject(p, {
               isDefault: false,
+              accessPort: row.public_port,
               createdAt: row.created_at,
               updatedAt: row.updated_at,
             }),
@@ -585,6 +604,7 @@ export function registerUpdateRoutes(app: FastifyInstance, ctx: Ctx, kit: Sessio
                 domain: project.domain,
                 port: null,
                 main: false,
+                accessPort: accessPortOf(project.kind, project.id),
               };
               s.status = 'done';
               s.error = null;

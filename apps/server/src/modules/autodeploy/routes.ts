@@ -29,6 +29,7 @@ import { buildPlan, runSteps } from '../software/install.js';
 import { parseOsRelease } from '../software/status.js';
 import { DOC_ROOT_RE, DOMAIN_RE, siteRoot } from '../sites/nginx.js';
 import { siteLimitMessage, siteQuota, siteQuotaFull } from '../sites/quota.js';
+import { nextPublicPort, portProblem, takenPorts } from '../sites/ports.js';
 import { dbNameFromDomain, setEnvVars } from '../sites/envfile.js';
 import { stepOwner } from '../sites/deploy.js';
 import { WEB_SERVERS } from '../sites/webserver.js';
@@ -118,6 +119,8 @@ export interface Session {
     port: number | null;
     /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
     main: boolean;
+    /** Port akses tambahan (http://IP-VM:port); null = tidak ada. */
+    accessPort: number | null;
     /** Deploy berhasil tetapi ada yang perlu ditindaklanjuti (mis. data awal gagal diisi). */
     warning?: string;
   } | null;
@@ -168,6 +171,8 @@ const choicesShape = {
   seed: z.boolean().optional(),
   /** Jadikan situs utama Nginx. Bila tidak dikirim: ya, selama ditawarkan (lihat defaultSiteView). */
   makeDefault: z.boolean().optional(),
+  /** Port akses tambahan: "auto" (bawaan), "none", atau angka pilihan pengguna (diperiksa lagi di server). */
+  port: z.union([z.literal('auto'), z.literal('none'), z.number().int()]).optional(),
 };
 const planBody = z.object(choicesShape);
 const startBody = z.object({
@@ -188,6 +193,7 @@ const toChoices = (b: z.infer<typeof planBody>): Choices => ({
   ...(b.createDb !== undefined ? { createDb: b.createDb } : {}),
   ...(b.buildFrontend !== undefined ? { buildFrontend: b.buildFrontend } : {}),
   ...(b.seed !== undefined ? { seed: b.seed } : {}),
+  exposePort: b.port !== 'none',
 });
 
 const userMessage = (e: unknown): string =>
@@ -719,12 +725,61 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     note: string | null;
   }
 
+  /** Port akses tambahan yang akan dipakai, untuk ditampilkan dan dipakai saat deploy. */
+  interface AccessPortView {
+    offered: boolean;
+    /** null = tidak ada port tambahan. */
+    port: number | null;
+    /** Port yang akan dipilih mode otomatis. */
+    suggested: number | null;
+    note: string | null;
+  }
+
   interface PlanView {
     plan: DeployPlan;
     state: VmState;
     blockers: string[];
     port: number | null;
     defaultSite: DefaultSiteView;
+    accessPort: AccessPortView;
+  }
+
+  /**
+   * Port akses: situs utama sudah terbuka di port 80, jadi mode otomatis baru menambah port (mulai 8001) untuk web
+   * berikutnya. Bentrok diperiksa terhadap catatan panel dan port yang sedang didengarkan di VM.
+   */
+  function accessPortView(
+    vm: VmRow,
+    state: VmState,
+    kind: 'site' | 'app' | null,
+    plan: DeployPlan,
+    wanted: 'auto' | 'none' | number | undefined,
+    isMain: boolean,
+  ): AccessPortView & { blocker?: string } {
+    const none: AccessPortView = { offered: false, port: null, suggested: null, note: null };
+    if (!kind) return none;
+    const has = (id: string) => state.status.items.some((i) => i.id === id && i.installed);
+    if (kind === 'app' && has('apache') && !has('nginx')) {
+      const note = 'Port akses untuk Node.js/Python butuh Nginx, sedangkan VM ini memakai Apache.';
+      return typeof wanted === 'number' ? { ...none, note, blocker: note } : { ...none, note };
+    }
+    if (kind === 'site' && !plan.chosen.webServer) return none;
+    const taken = takenPorts(db, vm.id);
+    for (const p of state.listening ?? []) taken.add(p);
+    const suggested = nextPublicPort(taken, vm.ssh_port);
+    const view: AccessPortView = { offered: true, port: null, suggested, note: null };
+    const mode = wanted ?? 'auto';
+    if (mode === 'none') return view;
+    if (mode === 'auto') {
+      if (isMain) return view;
+      return suggested === null
+        ? { ...view, note: 'Tidak ada port kosong untuk mode otomatis. Isi port sendiri.' }
+        : { ...view, port: suggested };
+    }
+    const problem =
+      portProblem(mode, vm.ssh_port) ??
+      (taken.has(mode) ? `Port ${mode} sudah dipakai di VM ini. Pilih port lain.` : null);
+    return problem ? { ...view, blocker: problem } : { ...view, port: mode };
   }
 
   /** Sisipkan langkah "jadikan situs utama" tepat setelah langkah menyiapkan situs, bila dipilih. */
@@ -774,6 +829,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     s: Session,
     c: Choices,
     wantDefault?: boolean,
+    wantPort?: 'auto' | 'none' | number,
   ): Promise<PlanView> {
     const a = s.analysis;
     if (!a) throw new AppError(409, 'not_ready', 'Analisis source belum selesai.');
@@ -822,7 +878,17 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         blockers.push(`Semua port ${PORT_MIN}-${PORT_MAX} sudah terpakai oleh proyek lain.`);
     }
     const defaultSite = defaultSiteView(vm, makesSite, plan.chosen.webServer, wantDefault);
-    return { plan, state, blockers, port, defaultSite };
+    const appFamily = a.family === 'node-server' || a.family === 'python';
+    const { blocker, ...accessPort } = accessPortView(
+      vm,
+      state,
+      makesSite ? 'site' : appFamily ? 'app' : null,
+      plan,
+      wantPort,
+      defaultSite.chosen,
+    );
+    if (blocker) blockers.push(blocker);
+    return { plan, state, blockers, port, defaultSite, accessPort };
   }
 
   app.post(
@@ -835,13 +901,21 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       if (s.status !== 'ready')
         throw new AppError(409, 'not_ready', 'Sesi ini belum siap ditinjau atau sudah selesai.');
       const pb = planBody.parse(req.body ?? {});
-      const v = await computePlan(req, vm, s, toChoices(pb), pb.makeDefault);
+      const v = await computePlan(req, vm, s, toChoices(pb), pb.makeDefault, pb.port);
+      const steps = withMainSiteStep(v.plan.steps, v.defaultSite.chosen);
       return {
         plan: {
           ...v.plan,
           blockers: v.blockers,
           defaultSite: v.defaultSite,
-          steps: withMainSiteStep(v.plan.steps, v.defaultSite.chosen),
+          accessPort: v.accessPort,
+          steps:
+            v.accessPort.port === null
+              ? steps
+              : [
+                  ...steps,
+                  `Membuka web juga di port ${v.accessPort.port} (http://IP-VM:${v.accessPort.port}).`,
+                ],
         },
         os: v.state.os.pretty,
         suggestedDomain: `${s.name}.local`,
@@ -860,10 +934,11 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
     docRootRel: string | null,
     isDefault = false,
     git: { url: string; branch: string } | null = null,
+    listenOn: number | null = null,
   ): string => {
     const id = randomUUID();
     db.prepare(
-      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, is_default, created_at, git_url, git_branch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO sites (id, vm_id, domain, kind, php_version, root_path, web_server, doc_root, is_default, created_at, git_url, git_branch, listen_port) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).run(
       id,
       vm.id,
@@ -877,6 +952,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       Date.now(),
       git?.url ?? null,
       git?.branch ?? null,
+      listenOn,
     );
     return id;
   };
@@ -1039,7 +1115,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
       const a = s.analysis;
       const choices = toChoices(b);
-      const view = await computePlan(req, vm, s, choices, b.makeDefault);
+      const view = await computePlan(req, vm, s, choices, b.makeDefault, b.port);
       if (view.blockers.length)
         throw new AppError(
           409,
@@ -1050,6 +1126,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
       const domain = choices.domain ?? null;
       // Diputuskan ulang di server (bukan dipercaya dari browser): hanya jadi situs utama bila memang ditawarkan.
       const makeDefault = view.defaultSite.chosen;
+      const accessPort = view.accessPort.port;
       const appFamily = a.family === 'node-server' || a.family === 'python';
       const envContent = appFamily ? startBodyEnv(b.env) : '';
       await preflight(vm, a, plan, domain, s.name);
@@ -1106,6 +1183,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       server,
                       docRootRel: rel,
                       makeDefault,
+                      port: accessPort,
                     }),
                   );
                   const siteId = insertSite(
@@ -1117,6 +1195,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     rel,
                     makeDefault,
                     gitOf(s),
+                    accessPort,
                   );
                   s.created = true;
                   s.result = {
@@ -1126,6 +1205,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     domain,
                     port: null,
                     main: makeDefault,
+                    accessPort,
                   };
                   log('\n== Menyalin source ==\n');
                   await run(siteCopySteps({ domain, sourceDir, laravel: kind === 'laravel' }));
@@ -1183,6 +1263,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       server,
                       docRootRel: rel,
                       makeDefault,
+                      port: accessPort,
                     }),
                   );
                   const siteId = insertSite(
@@ -1194,6 +1275,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     rel,
                     makeDefault,
                     gitOf(s),
+                    accessPort,
                   );
                   s.created = true;
                   s.result = {
@@ -1203,6 +1285,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     domain,
                     port: null,
                     main: makeDefault,
+                    accessPort,
                   };
                   log('\n== Menyalin source ==\n');
                   await run(siteCopySteps({ domain, sourceDir, laravel: false }));
@@ -1239,7 +1322,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                   const keepGit = s.source.kind === 'git';
                   const taskId = randomUUID();
                   db.prepare(
-                    'INSERT INTO vm_tasks (id, vm_id, kind, name, domain, runtime, workdir, command, install_cmd, port, git_url, git_branch, env_file, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    'INSERT INTO vm_tasks (id, vm_id, kind, name, domain, runtime, workdir, command, install_cmd, port, git_url, git_branch, env_file, created_at, public_port) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                   ).run(
                     taskId,
                     vm.id,
@@ -1255,9 +1338,18 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                     s.source.kind === 'git' ? s.source.branch : null,
                     null,
                     Date.now(),
+                    accessPort,
                   );
                   s.created = true;
-                  s.result = { kind: 'app', id: taskId, name: s.name, domain, port, main: false };
+                  s.result = {
+                    kind: 'app',
+                    id: taskId,
+                    name: s.name,
+                    domain,
+                    port,
+                    main: false,
+                    accessPort,
+                  };
                   log('\n== Menyiapkan aplikasi ==\n');
                   await run(
                     appSteps({
@@ -1273,6 +1365,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       venv: !!py,
                       envContent,
                       shim: py?.shim ?? null,
+                      publicPort: accessPort,
                     }),
                   );
                 } else {
@@ -1285,8 +1378,10 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                 await exec(vm, lease, ['rm', '-rf', '--', s.stage]).catch(() => undefined);
                 log(
                   `\n[SELESAI] Deploy otomatis berhasil${domain ? `: ${domain}` : ''}.${
-                    appFamily && !domain ? ' Aplikasi berjalan di 127.0.0.1 (tanpa domain).' : ''
-                  }${s.result?.warning ? ' Data awal belum terisi; lihat peringatan di atas.' : ''}\n`,
+                    appFamily && !domain && accessPort === null
+                      ? ' Aplikasi berjalan di 127.0.0.1 (tanpa domain).'
+                      : ''
+                  }${accessPort === null ? '' : ` Bisa dibuka lewat http://IP-VM:${accessPort}.`}${s.result?.warning ? ' Data awal belum terisi; lihat peringatan di atas.' : ''}\n`,
                 );
               });
               s.status = 'done';
@@ -1336,6 +1431,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
         installs: plan.installs.map((i) => (i.version ? `${i.item}:${i.version}` : i.item)),
         createDb: plan.chosen.createDb,
         mainSite: makeDefault,
+        port: accessPort,
         env: b.env.length,
       });
       return { session: publicSession(s), job: toPublicJob(job, false) };

@@ -7,6 +7,7 @@
 import type { Client as SshClient } from 'ssh2';
 import { execRemote, type ExecOptions } from '../../ssh/exec.js';
 import { PHP_VERSION, type ItemId } from '../software/catalog.js';
+import { LISTENING_ARGV, parseListening } from '../sites/ports.js';
 import {
   aptInstall,
   aptUpdate,
@@ -27,6 +28,8 @@ export interface VmState {
   phpModules: Record<string, string[]>;
   nodeVersion: string | null;
   pythonVersion: string | null;
+  /** Port TCP yang sedang didengarkan di VM (untuk memilih port akses). */
+  listening?: number[];
 }
 
 export interface Choices {
@@ -40,6 +43,8 @@ export interface Choices {
   buildFrontend?: boolean;
   /** Isi data awal (`db:seed`) setelah migrasi pada deploy pertama. */
   seed?: boolean;
+  /** Aplikasi Node/Python juga dibuka lewat port akses (butuh Nginx). */
+  exposePort?: boolean;
 }
 
 export type DepState = 'ok' | 'install' | 'warn' | 'blocked';
@@ -102,9 +107,10 @@ export async function collectVmState(
         .map((l) => l.trim().toLowerCase())
         .filter((l) => l && !l.startsWith('['));
   }
-  const [node, py] = await Promise.all([
+  const [node, py, ss] = await Promise.all([
     run(ssh, ['node', '--version'], opts),
     run(ssh, ['python3', '--version'], opts),
+    run(ssh, LISTENING_ARGV, opts),
   ]);
   return {
     os: status.os,
@@ -113,6 +119,7 @@ export async function collectVmState(
     nodeVersion: node.code === 0 ? node.stdout.trim().replace(/^v/, '') || null : null,
     pythonVersion:
       py.code === 0 ? (/Python (\d+\.\d+(?:\.\d+)?)/.exec(py.stdout)?.[1] ?? null) : null,
+    listening: ss.code === 0 ? parseListening(ss.stdout) : [],
   };
 }
 
@@ -260,9 +267,11 @@ export function planDeploy(a: Analysis, s: VmState, c: Choices): DeployPlan {
         'Domain untuk aplikasi Node.js/Python disalurkan lewat Nginx, tetapi VM ini memakai Apache. Kosongkan domain (aplikasi hanya di 127.0.0.1) atau pakai VM dengan Nginx.',
       );
     }
-    plan.chosen.webServer = appServer ? (c.domain ? 'nginx' : null) : ws;
-    if (appServer && !c.domain) {
-      // tanpa domain: tidak perlu web server; batalkan pemasangan Nginx yang tadi dijadwalkan
+    // Aplikasi butuh Nginx bila punya domain atau port akses. VM yang hanya ber-Apache tidak dipasangi Nginx demi port.
+    const needProxy = appServer && (!!c.domain || (!!c.exposePort && !(hasApache && !hasNginx)));
+    plan.chosen.webServer = appServer ? (needProxy ? 'nginx' : null) : ws;
+    if (appServer && !needProxy) {
+      // tanpa domain dan port akses: tidak perlu web server; batalkan pemasangan Nginx yang tadi dijadwalkan
       const i = plan.installs.findIndex((x) => x.item === 'nginx');
       if (i >= 0) plan.installs.splice(i, 1);
       const d = plan.deps.findIndex((x) => x.id === 'nginx');
@@ -537,6 +546,13 @@ export function planDeploy(a: Analysis, s: VmState, c: Choices): DeployPlan {
   return plan;
 }
 
+const appReachStep = (plan: DeployPlan, c: Choices): string => {
+  if (c.domain) return `Membuat reverse proxy Nginx untuk ${c.domain}.`;
+  return plan.chosen.webServer
+    ? 'Aplikasi berjalan di 127.0.0.1; Nginx meneruskannya lewat port akses.'
+    : 'Aplikasi hanya mendengarkan di 127.0.0.1 (tanpa domain).';
+};
+
 function describeSteps(a: Analysis, plan: DeployPlan, c: Choices): string[] {
   const out: string[] = [];
   const todo = plan.deps.filter((d) => d.state === 'install');
@@ -560,22 +576,14 @@ function describeSteps(a: Analysis, plan: DeployPlan, c: Choices): string[] {
     out.push('Menyalin source code ke /var/www dan memasang dependensi (npm).');
     if (a.node.hasBuild) out.push('Menjalankan npm run build.');
     out.push(`Membuat service systemd yang menjalankan: ${a.node.start}.`);
-    out.push(
-      c.domain
-        ? `Membuat reverse proxy Nginx untuk ${c.domain}.`
-        : 'Aplikasi hanya mendengarkan di 127.0.0.1 (tanpa domain).',
-    );
+    out.push(appReachStep(plan, c));
   } else if (a.family === 'node-static' && a.node) {
     out.push('Menyalin source code, memasang dependensi (npm), lalu npm run build.');
     out.push(`Melayani folder hasil build "${a.node.outDir}" sebagai situs statis.`);
   } else if (a.family === 'python' && a.python) {
     out.push('Menyalin source code, membuat virtualenv, dan memasang dependensi (pip).');
     out.push(`Membuat service systemd yang menjalankan: ${a.python.start}.`);
-    out.push(
-      c.domain
-        ? `Membuat reverse proxy Nginx untuk ${c.domain}.`
-        : 'Aplikasi hanya mendengarkan di 127.0.0.1 (tanpa domain).',
-    );
+    out.push(appReachStep(plan, c));
   } else if (a.family === 'static') {
     out.push('Menyalin file ke folder situs statis.');
   }

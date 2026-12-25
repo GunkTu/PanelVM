@@ -26,6 +26,12 @@ export const confAvailable = (domain: string): string =>
 export const confEnabled = (domain: string): string => `/etc/nginx/sites-enabled/${domain}.conf`;
 export const phpSocket = (version: string): string => `/run/php/php${version}-fpm.sock`;
 
+/** Nomor port yang masuk ke konfigurasi web server harus bilangan bulat di rentang port tambahan. */
+export function listenPort(port: number): number {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port tidak valid');
+  return port;
+}
+
 /**
  * Konfigurasi server block. Semua nilai yang dimasukkan (domain, versi PHP) sudah divalidasi regex ketat
  * sebelum sampai ke sini, dan tidak ada input bebas lain.
@@ -36,12 +42,15 @@ export function nginxConf(
   phpVersion: string | null,
   docRootRel?: string | null,
   isDefault = false,
+  port?: number | null,
 ): string {
   if (!DOMAIN_RE.test(domain)) throw new Error('Domain tidak valid');
   if (kind !== 'static' && !(phpVersion && /^[5-9]\.\d$/.test(phpVersion)))
     throw new Error('Versi PHP tidak valid');
+  // Pengalihan relatif (absolute_redirect off) agar tetap benar di belakang proxy yang meneruskan ke port ini.
+  const extra = port == null ? '' : `\n    listen ${listenPort(port)};\n    absolute_redirect off;`;
   const head = `server {
-    listen 80${isDefault ? ' default_server' : ''};
+    listen 80${isDefault ? ' default_server' : ''};${extra}
     server_name ${domain};
     root ${docRoot(domain, kind, docRootRel)};
     index index.php index.html;

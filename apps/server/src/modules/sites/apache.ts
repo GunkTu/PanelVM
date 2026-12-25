@@ -1,4 +1,4 @@
-import { DOMAIN_RE, docRoot, siteRoot, phpSocket, type SiteKind } from './nginx.js';
+import { DOMAIN_RE, docRoot, listenPort, siteRoot, phpSocket, type SiteKind } from './nginx.js';
 
 export const apacheAvailable = (domain: string): string =>
   `/etc/apache2/sites-available/${domain}.conf`;
@@ -25,6 +25,7 @@ export function apacheConf(
   kind: SiteKind,
   phpVersion: string | null,
   docRootRel?: string | null,
+  port?: number | null,
 ): string {
   if (!DOMAIN_RE.test(domain)) throw new Error('Domain tidak valid');
   if (kind !== 'static' && !(phpVersion && /^[5-9]\.\d$/.test(phpVersion)))
@@ -39,7 +40,10 @@ export function apacheConf(
     </FilesMatch>
 `;
   const fallback = kind === 'static' ? '' : '\n        FallbackResource /index.php';
-  return `<VirtualHost *:80>
+  const extra = port == null ? null : listenPort(port);
+  const listen = extra === null ? '' : `Listen ${extra}\n`;
+  const also = extra === null ? '' : ` *:${extra}`;
+  return `${listen}<VirtualHost *:80${also}>
     ServerName ${domain}
     DocumentRoot ${root}
 

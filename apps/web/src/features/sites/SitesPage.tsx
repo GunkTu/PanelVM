@@ -15,6 +15,7 @@ import {
   Star,
   Trash2,
   Wrench,
+  Network,
 } from 'lucide-react';
 import {
   Badge,
@@ -40,6 +41,9 @@ import { AwsCopyStatus } from '../awscopy/AwsCopyStatus';
 import { AwsPullDialog } from '../awscopy/AwsPullDialog';
 import { useCopyStates } from '../awscopy/awsCopyApi';
 import { useVmId } from '../layout/useVmId';
+import { PortLink } from '../websites/PortLink';
+import { PortPicker } from '../websites/PortPicker';
+import { AUTO_PORT, portValue, type PortChoice } from '../websites/ports';
 import { LaravelGuide } from './LaravelGuide';
 import { LaravelSetupDialog } from './LaravelSetupDialog';
 import { SiteDatabaseDialog } from './SiteDatabaseDialog';
@@ -58,6 +62,8 @@ interface Site {
   docRootAuto: boolean;
   /** Situs utama Nginx (default_server): melayani Host yang tidak cocok dengan domain mana pun. */
   isDefault: boolean;
+  /** Port akses tambahan (http://IP-VM:port). */
+  port: number | null;
   envPath: string | null;
 }
 interface Options {
@@ -98,7 +104,16 @@ const ARTISAN = [
 const RISKY_ARTISAN = new Set(['migrate', 'db:seed', 'key:generate']);
 
 type Dialog = {
-  kind: 'deploy' | 'artisan' | 'laravel' | 'php' | 'delete' | 'docroot' | 'default' | 'database';
+  kind:
+    | 'deploy'
+    | 'artisan'
+    | 'laravel'
+    | 'php'
+    | 'delete'
+    | 'docroot'
+    | 'default'
+    | 'database'
+    | 'port';
   site: Site;
 } | null;
 
@@ -248,6 +263,32 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
     onError: onErr,
   });
 
+  // --- port akses ---
+  const [portChoice, setPortChoice] = useState<PortChoice>(AUTO_PORT);
+  const savePort = useMutation({
+    mutationFn: ({ site, port }: { site: Site; port: 'auto' | number | null }) =>
+      api<{ site: Site; firewall: string | null }>(`${base}/sites/${site.id}/port`, {
+        method: 'POST',
+        body: { port },
+      }),
+    onSuccess: async (r) => {
+      toast.show(
+        'success',
+        r.site.port
+          ? `${r.site.domain} sekarang juga bisa dibuka lewat port ${r.site.port}.`
+          : `Port tambahan ${r.site.domain} dilepas.`,
+      );
+      if (r.firewall)
+        toast.show(
+          'warning',
+          `Firewall VM aktif. Bila web tidak bisa dibuka, jalankan di Terminal: ufw allow ${r.site.port}/tcp`,
+        );
+      closeDialog();
+      await refresh();
+    },
+    onError: onErr,
+  });
+
   // --- folder dokumen ---
   const [docChoice, setDocChoice] = useState<string | null>(null);
   const dirs = useQuery({
@@ -319,6 +360,15 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
       onSelect: () => {
         setDocChoice(null);
         setDialog({ kind: 'docroot', site: s });
+      },
+    },
+    {
+      key: 'port',
+      label: 'Atur port...',
+      icon: <Network className="h-4 w-4" />,
+      onSelect: () => {
+        setPortChoice(s.port ? { mode: 'custom', text: String(s.port) } : AUTO_PORT);
+        setDialog({ kind: 'port', site: s });
       },
     },
     {
@@ -558,6 +608,7 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
                 {s.phpVersion && <Badge tone="neutral">PHP {s.phpVersion}</Badge>}
                 <Badge tone="neutral">{serverLabel[s.webServer]}</Badge>
                 {s.isDefault && <Badge tone="success">Situs utama</Badge>}
+                {s.port && <PortLink vmId={vmId} port={s.port} />}
               </div>
               <p
                 className="mt-0.5 truncate font-mono text-xs text-slate-500"
@@ -918,6 +969,40 @@ export function SitesPage({ embedded = false }: { embedded?: boolean } = {}) {
         }
         onCancel={closeDialog}
       />
+
+      <Modal
+        open={dialog?.kind === 'port'}
+        title={`Port akses: ${site?.domain ?? ''}`}
+        onClose={closeDialog}
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeDialog}>
+              Batal
+            </Button>
+            <Button
+              loading={savePort.isPending}
+              disabled={portValue(portChoice) === null}
+              onClick={() => {
+                const v = portValue(portChoice);
+                if (site && v !== null) savePort.mutate({ site, port: v === 'none' ? null : v });
+              }}
+            >
+              Simpan port
+            </Button>
+          </>
+        }
+      >
+        <p className="mb-3">
+          Selain lewat domainnya di port 80, web bisa dibuka langsung lewat IP VM dan port ini.
+          Berguna untuk diarahkan dari Nginx Proxy Manager.
+        </p>
+        <PortPicker
+          value={portChoice}
+          onChange={setPortChoice}
+          autoHint="Panel memilih port kosong mulai dari 8001."
+          noneHint="Hanya lewat domainnya di port 80."
+        />
+      </Modal>
 
       <Modal
         open={dialog?.kind === 'docroot'}

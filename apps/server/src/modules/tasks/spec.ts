@@ -1,4 +1,4 @@
-import { confAvailable, DOMAIN_RE } from '../sites/nginx.js';
+import { confAvailable, DOMAIN_RE, listenPort } from '../sites/nginx.js';
 
 /**
  * Pembangun berkas untuk cron, worker, dan aplikasi (Node/Python). Semua nilai divalidasi regex ketat sebelum
@@ -184,14 +184,33 @@ WantedBy=multi-user.target
 `;
 }
 
-/** Server block Nginx sebagai reverse proxy ke aplikasi di 127.0.0.1:<port> (WebSocket didukung). */
-export function proxyConf(domain: string, port: number): string {
-  if (!DOMAIN_RE.test(domain)) throw new Error('Domain tidak valid');
+/** Nama berkas konfigurasi Nginx aplikasi: domainnya, atau nama proyek bila hanya punya port akses. */
+export const appConfName = (name: string, domain: string | null): string => {
+  if (domain !== null) return domain;
+  if (!NAME_RE.test(name)) throw new Error('Nama tidak valid');
+  return `panelvm-app-${name}`;
+};
+
+/**
+ * Server block Nginx sebagai reverse proxy ke aplikasi di 127.0.0.1:<port> (WebSocket didukung). `publicPort`
+ * membuat aplikasi juga bisa dibuka lewat http://IP-VM:<publicPort>; tanpa domain, hanya lewat port itu.
+ */
+export function proxyConf(domain: string | null, port: number, publicPort?: number | null): string {
+  if (domain !== null && !DOMAIN_RE.test(domain)) throw new Error('Domain tidak valid');
   if (!(Number.isInteger(port) && port >= PORT_MIN && port <= PORT_MAX))
     throw new Error('Port tidak valid');
+  const extra = publicPort == null ? null : listenPort(publicPort);
+  if (domain === null && extra === null) throw new Error('Domain atau port akses wajib diisi');
+  const listen = [
+    ...(domain === null ? [] : ['    listen 80;']),
+    ...(extra === null ? [] : [`    listen ${extra};`, '    absolute_redirect off;']),
+  ].join('\n');
+  const log = domain ?? `port-${extra}`;
+  // Dengan port tambahan, Host diteruskan lengkap dengan portnya supaya alamat yang dibuat aplikasi tetap benar.
+  const host = extra === null ? '$host' : '$http_host';
   return `server {
-    listen 80;
-    server_name ${domain};
+${listen}
+    server_name ${domain ?? '_'};
     client_max_body_size 64M;
 
     # IP pengunjung asli bila lewat proxy di jaringan privat (NPM/Cloudflare lewat X-Forwarded-For).
@@ -202,13 +221,13 @@ export function proxyConf(domain: string, port: number): string {
     real_ip_header X-Forwarded-For;
     real_ip_recursive on;
 
-    access_log /var/log/nginx/${domain}.access.log;
-    error_log /var/log/nginx/${domain}.error.log;
+    access_log /var/log/nginx/${log}.access.log;
+    error_log /var/log/nginx/${log}.error.log;
 
     location / {
         proxy_pass http://127.0.0.1:${port};
         proxy_http_version 1.1;
-        proxy_set_header Host $host;
+        proxy_set_header Host ${host};
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;

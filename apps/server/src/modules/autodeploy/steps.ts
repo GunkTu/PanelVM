@@ -31,9 +31,11 @@ import {
   siteRoot,
   type SiteKind,
 } from '../sites/nginx.js';
+import { firewallCheckArgv } from '../sites/ports.js';
 import { WEB_SERVERS, type WebServer } from '../sites/webserver.js';
 import type { Analysis } from './detect.js';
 import {
+  appConfName,
   expandCommand,
   proxyConf,
   proxyConfPath,
@@ -97,6 +99,8 @@ export interface SiteInfraInput {
    * (mis. dibuka lewat IP VM), dan halaman bawaan "Welcome to nginx" dinonaktifkan. Hanya Nginx; diabaikan untuk Apache.
    */
   makeDefault?: boolean;
+  /** Port akses tambahan (http://IP-VM:port); null/tidak ada = hanya port 80. */
+  port?: number | null;
 }
 
 /** Halaman bawaan Nginx di Debian/Ubuntu: dinonaktifkan (symlink dilepas, berkasnya tetap) saat ada situs utama. */
@@ -145,7 +149,7 @@ export function siteInfraSteps(i: SiteInfraInput): Step[] {
     {
       title: `Tulis konfigurasi ${ws.title}`,
       argv: ['tee', '--', ws.available(i.domain)],
-      stdin: ws.conf(i.domain, i.kind, i.phpVersion, i.docRootRel, asDefault),
+      stdin: ws.conf(i.domain, i.kind, i.phpVersion, i.docRootRel, asDefault, i.port),
       hideCommand: true,
     },
     {
@@ -185,6 +189,12 @@ export function siteInfraSteps(i: SiteInfraInput): Step[] {
     { title: `Muat ulang ${ws.title}`, argv: ws.reload },
     { title: 'Atur pemilik folder situs', argv: ['chown', '-R', 'www-data:www-data', '--', root] },
   );
+  if (i.port != null)
+    steps.push({
+      title: `Periksa firewall untuk port ${i.port}`,
+      argv: firewallCheckArgv(i.port),
+      tolerateFail: true,
+    });
   return steps;
 }
 
@@ -392,6 +402,8 @@ export interface AppInput {
   /** Isi berkas .env aplikasi (rahasia; hanya lewat stdin). Kosong = tidak ditulis. */
   envContent: string;
   shim: { file: string; content: string } | null;
+  /** Port akses tambahan lewat Nginx (http://IP-VM:port); null/tidak ada = tidak dibuka. */
+  publicPort?: number | null;
 }
 
 export function appSteps(i: AppInput): Step[] {
@@ -461,17 +473,18 @@ export function appSteps(i: AppInput): Step[] {
       ],
     },
   );
-  if (i.domain)
+  if (i.domain || i.publicPort != null) {
+    const conf = appConfName(i.name, i.domain);
     steps.push(
       {
         title: 'Tulis konfigurasi Nginx (reverse proxy)',
-        argv: ['tee', '--', proxyConfPath(i.domain)],
-        stdin: proxyConf(i.domain, i.port),
+        argv: ['tee', '--', proxyConfPath(conf)],
+        stdin: proxyConf(i.domain, i.port, i.publicPort),
         hideCommand: true,
       },
       {
         title: 'Aktifkan situs',
-        argv: ['ln', '-sf', '--', proxyConfPath(i.domain), confEnabled(i.domain)],
+        argv: ['ln', '-sf', '--', proxyConfPath(conf), confEnabled(conf)],
       },
       {
         title: 'Uji konfigurasi Nginx',
@@ -480,8 +493,8 @@ export function appSteps(i: AppInput): Step[] {
           '-c',
           'nginx -t || { rm -f "$1" "$2"; exit 1; }',
           'sh',
-          confEnabled(i.domain),
-          proxyConfPath(i.domain),
+          confEnabled(conf),
+          proxyConfPath(conf),
         ],
       },
       {
@@ -489,6 +502,13 @@ export function appSteps(i: AppInput): Step[] {
         argv: ['sh', '-c', 'systemctl reload nginx 2>/dev/null || nginx -s reload'],
       },
     );
+    if (i.publicPort != null)
+      steps.push({
+        title: `Periksa firewall untuk port ${i.publicPort}`,
+        argv: firewallCheckArgv(i.publicPort),
+        tolerateFail: true,
+      });
+  }
   return steps;
 }
 

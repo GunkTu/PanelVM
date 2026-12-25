@@ -27,6 +27,7 @@ import {
   type SessionStatus,
   type SessionView,
 } from './autoDeployApi';
+import { PortLink } from '../websites/PortLink';
 import { PROJECTS_KEY, ProjectsPanel } from './ProjectsPanel';
 import { initialSource, SourcePicker, sourceStatus, type SourceValue } from './SourcePicker';
 import { UpdateReview } from './UpdateReview';
@@ -176,7 +177,7 @@ function NewSession({
           />
         )}
 
-        <div className="mt-5 max-w-md">
+        <div className="mt-5 max-w-md" data-tour="auto-name">
           <Input
             label="Nama proyek"
             value={name}
@@ -188,15 +189,11 @@ function NewSession({
           />
         </div>
 
-        <SourcePicker
-          className="mt-4"
-          value={source}
-          onChange={setSource}
-          touched={touched}
-          progress={progress}
-        />
+        <div className="mt-4" data-tour="auto-source">
+          <SourcePicker value={source} onChange={setSource} touched={touched} progress={progress} />
+        </div>
 
-        <div className="mt-5">
+        <div className="mt-5 w-fit" data-tour="auto-analyze">
           <Button loading={busy} disabled={touched && !ready} onClick={() => void submit()}>
             Analisis source
           </Button>
@@ -412,14 +409,28 @@ function SessionPanel({
                     {s.analysis?.label}
                     {s.result?.domain
                       ? ` sudah berjalan di ${s.result.domain}.`
-                      : s.result?.port
-                        ? ` berjalan di 127.0.0.1:${s.result.port} (tanpa domain).`
-                        : '.'}{' '}
+                      : s.result?.accessPort
+                        ? ' sudah berjalan.'
+                        : s.result?.port
+                          ? ` berjalan di 127.0.0.1:${s.result.port} (tanpa domain).`
+                          : '.'}{' '}
                     {s.result?.main &&
                       'Karena jadi situs utama, situs ini juga terbuka lewat IP VM (http://IP-VM). '}
                     Kelola, edit .env, atau lihat lognya dari tab proyeknya. Versi barunya nanti
                     bisa dipasang lewat tombol Perbarui di daftar proyek.
                   </p>
+                  {s.result?.accessPort && (
+                    <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
+                      <p>
+                        Buka langsung: <PortLink vmId={vmId} port={s.result.accessPort} />
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Di Nginx Proxy Manager, arahkan domain ke IP VM ini dengan port{' '}
+                        {s.result.accessPort}. Tidak bisa dibuka? Cek firewall VM:{' '}
+                        <code className="font-mono">ufw allow {s.result.accessPort}/tcp</code>
+                      </p>
+                    </div>
+                  )}
                   {s.result?.warning && (
                     <p
                       role="alert"

@@ -28,6 +28,7 @@ import {
   nextFreePort,
   PORT_MAX,
   PORT_MIN,
+  appConfName,
   proxyConf,
   proxyConfPath,
   RUNTIME_BIN,
@@ -57,6 +58,7 @@ interface TaskRow {
   install_cmd: string | null;
   schedule: string | null;
   port: number | null;
+  public_port: number | null;
   git_url: string | null;
   git_branch: string | null;
   env_file: string | null;
@@ -213,6 +215,7 @@ export function taskRoutes(app: FastifyInstance, ctx: Ctx): void {
     envFile: t.env_file ?? '.env',
     schedule: t.schedule,
     port: t.port,
+    publicPort: t.public_port,
     gitUrl: t.git_url,
     siteId: t.site_id,
     state: t.kind === 'cron' ? 'scheduled' : (state ?? 'unknown'),
@@ -787,14 +790,9 @@ export function taskRoutes(app: FastifyInstance, ctx: Ctx): void {
         );
         await exec(vm, lease, ['systemctl', 'daemon-reload']);
         if (t.kind === 'app') {
-          if (t.domain && DOMAIN_RE.test(t.domain)) {
-            await exec(vm, lease, [
-              'rm',
-              '-f',
-              '--',
-              confEnabled(t.domain),
-              proxyConfPath(t.domain),
-            ]);
+          if ((t.domain && DOMAIN_RE.test(t.domain)) || (!t.domain && t.public_port !== null)) {
+            const conf = appConfName(t.name, t.domain);
+            await exec(vm, lease, ['rm', '-f', '--', confEnabled(conf), proxyConfPath(conf)]);
             if ((await exec(vm, lease, ['nginx', '-t'])).code === 0)
               await exec(vm, lease, [
                 'sh',

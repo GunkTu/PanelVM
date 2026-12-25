@@ -13,6 +13,8 @@ import {
 } from '../../components';
 import { selectClass } from '../../components/Input';
 import { api } from '../../lib/api';
+import { PortPicker } from '../websites/PortPicker';
+import { AUTO_PORT, portTextProblem, portValue } from '../websites/ports';
 import {
   domainProblem,
   envProblem,
@@ -70,6 +72,9 @@ export function AutoDeployReview({
   const [flags, setFlags] = useState<Flags>({});
   const [envDraft, setEnvDraft] = useState<{ key: string; value: string }[] | null>(null);
   const [showOld, setShowOld] = useState(false);
+  const [portChoice, setPortChoice] = useState(AUTO_PORT);
+  const port = portValue(portChoice);
+  const portApplied = useDebounced(port, 600);
 
   const domainClean = domain.trim().toLowerCase();
   const domainApplied = useDebounced(domainClean, 600);
@@ -81,6 +86,7 @@ export function AutoDeployReview({
     domain: domainApplied === '' ? null : domainApplied,
     ...(phpVersion ? { phpVersion } : {}),
     ...(webServer ? { webServer } : {}),
+    ...(portApplied === null ? {} : { port: portApplied }),
     ...flags,
   };
   const planQ = useQuery({
@@ -111,6 +117,7 @@ export function AutoDeployReview({
           ...(plan?.defaultSite?.offered
             ? { makeDefault: flags.makeDefault ?? plan.defaultSite.chosen }
             : {}),
+          ...(port === null ? {} : { port }),
           env: envRows
             .filter((r) => r.key.trim() !== '')
             .map((r) => ({ key: r.key.trim(), value: r.value })),
@@ -129,10 +136,17 @@ export function AutoDeployReview({
   const appFamily = analysis.family === 'node-server' || analysis.family === 'python';
   const laravel = analysis.php?.siteKind === 'laravel';
   const domainMode = plan?.domain ?? (appFamily ? 'optional' : 'required');
-  const pending = domainClean !== domainApplied || planQ.isFetching;
+  const pending = domainClean !== domainApplied || port !== portApplied || planQ.isFetching;
   const blockers = plan?.blockers ?? [];
   const canStart =
-    !!plan && blockers.length === 0 && !pending && !domainBad && !envBad && !start.isPending;
+    !!plan &&
+    blockers.length === 0 &&
+    !pending &&
+    !domainBad &&
+    !envBad &&
+    port !== null &&
+    !portTextProblem(portChoice) &&
+    !start.isPending;
 
   const setEnv = (i: number, patch: Partial<{ key: string; value: string }>) =>
     setEnvDraft(envRows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -281,6 +295,28 @@ export function AutoDeployReview({
             {plan?.defaultSite && !plan.defaultSite.offered && plan.defaultSite.note && (
               <p className="text-xs text-slate-500">{plan.defaultSite.note}</p>
             )}
+
+            {(plan.accessPort?.offered || plan.accessPort?.note) &&
+              (plan.accessPort.offered ? (
+                <PortPicker
+                  value={portChoice}
+                  onChange={setPortChoice}
+                  autoHint={
+                    plan.defaultSite?.chosen
+                      ? 'Web ini jadi situs utama di port 80, jadi tidak perlu port tambahan.'
+                      : plan.accessPort.suggested
+                        ? `Web ini juga dibuka di port ${plan.accessPort.suggested} (http://IP-VM:${plan.accessPort.suggested}).`
+                        : 'Tidak ada port kosong; pilih port sendiri.'
+                  }
+                  noneHint={
+                    appFamily
+                      ? 'Hanya lewat domain; tanpa domain, hanya bisa diakses dari dalam VM.'
+                      : 'Hanya lewat domainnya di port 80.'
+                  }
+                />
+              ) : (
+                <p className="text-xs text-slate-500">{plan.accessPort.note}</p>
+              ))}
 
             {laravel && chosen && (
               <fieldset className="space-y-1.5 rounded-xl bg-slate-50 p-4">

@@ -48,6 +48,14 @@ import {
   DOWNLOAD_SCRIPT,
   normalizeDownloadUrl,
 } from './download.js';
+import {
+  firewallCheckArgv,
+  LISTENING_ARGV,
+  nextPublicPort,
+  parseListening,
+  portProblem,
+  takenPorts,
+} from './ports.js';
 
 interface SiteRow {
   id: string;
@@ -61,6 +69,8 @@ interface SiteRow {
   doc_root: string | null;
   /** 1 = situs utama Nginx (default_server): melayani Host yang tidak cocok dengan domain mana pun. */
   is_default: number;
+  /** Port akses tambahan (http://IP-VM:port); NULL = hanya port 80. */
+  listen_port: number | null;
   created_at: number;
 }
 
@@ -89,6 +99,7 @@ const toPublic = (s: SiteRow) => ({
   docRootRel: s.doc_root ?? defaultDocRootRel(s.kind),
   docRootAuto: s.doc_root === null,
   isDefault: s.is_default === 1,
+  port: s.listen_port,
   envPath: s.kind === 'laravel' ? `${s.root_path}/.env` : null,
   createdAt: s.created_at,
 });
@@ -152,7 +163,14 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
 
   /** Konfigurasi situs yang sedang berlaku (untuk rollback saat konfigurasi baru ditolak). */
   const confOf = (s: SiteRow): string =>
-    WEB_SERVERS[s.web_server].conf(s.domain, s.kind, s.php_version, s.doc_root, s.is_default === 1);
+    WEB_SERVERS[s.web_server].conf(
+      s.domain,
+      s.kind,
+      s.php_version,
+      s.doc_root,
+      s.is_default === 1,
+      s.listen_port,
+    );
 
   /**
    * Tulis konfigurasi, aktifkan, uji sintaks (nginx -t / apache2ctl configtest), dan rollback bila ditolak.
@@ -168,6 +186,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
       phpVersion: string | null;
       docRoot: string | null;
       isDefault?: boolean;
+      port?: number | null;
     },
     previous?: string,
   ): Promise<void> {
@@ -175,7 +194,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
     if (server === 'apache')
       await must(vm, lease, ['a2enmod', '-q', ...APACHE_MODULES], 'Mengaktifkan modul Apache');
     await must(vm, lease, ['tee', ws.available(s.domain)], `Menulis konfigurasi ${ws.title}`, {
-      stdin: ws.conf(s.domain, s.kind, s.phpVersion, s.docRoot, s.isDefault ?? false),
+      stdin: ws.conf(s.domain, s.kind, s.phpVersion, s.docRoot, s.isDefault ?? false, s.port),
     });
     await must(
       vm,
@@ -383,6 +402,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
             phpVersion: site.php_version,
             docRoot: site.doc_root,
             isDefault: site.is_default === 1,
+            port: site.listen_port,
           },
           confOf(site),
         ),
@@ -417,6 +437,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
           phpVersion: v,
           docRoot: site.doc_root,
           isDefault: site.is_default === 1,
+          port: site.listen_port,
         },
         confOf(site),
       );
@@ -479,6 +500,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
             phpVersion: site.php_version,
             docRoot: path,
             isDefault: site.is_default === 1,
+            port: site.listen_port,
           },
           confOf(site),
         );
@@ -512,7 +534,12 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
       if ((site.is_default === 1) === enabled) return toPublic(site);
       const STOCK_ON = '/etc/nginx/sites-enabled/default';
       const STOCK_AVAILABLE = '/etc/nginx/sites-available/default';
-      const base = { domain: site.domain, kind: site.kind, phpVersion: site.php_version };
+      const base = {
+        domain: site.domain,
+        kind: site.kind,
+        phpVersion: site.php_version,
+        port: site.listen_port,
+      };
 
       await withVm(ctx, vm, async (lease) => {
         const stockWasLinked = (await exec(vm, lease, ['test', '-L', STOCK_ON])).code === 0;
@@ -541,6 +568,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
                   phpVersion: o.php_version,
                   docRoot: o.doc_root,
                   isDefault: false,
+                  port: o.listen_port,
                 },
                 confOf(o),
               );
@@ -590,6 +618,75 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
       })();
       rec(req, vm, userId, enabled ? 'default_on' : 'default_off', site.domain);
       return toPublic(loadSite(vm, site.id));
+    },
+  );
+
+  /**
+   * Port akses tambahan situs: "auto" (dipilihkan mulai 8001), angka, atau null (hanya port 80). Port diperiksa
+   * terhadap catatan panel dan yang sedang didengarkan di VM; konfigurasi diuji dan di-rollback bila ditolak.
+   */
+  app.post(
+    '/api/vms/:vmId/sites/:siteId/port',
+    { config: rateLimit(10), onRequest: requireActive },
+    async (req) => {
+      const { vm, userId } = access(req);
+      const { siteId } = siteParams.parse(req.params);
+      const site = loadSite(vm, siteId);
+      const { port } = z
+        .object({ port: z.union([z.literal('auto'), z.number().int(), z.null()]) })
+        .parse(req.body);
+      if (typeof port === 'number') {
+        const problem = portProblem(port, vm.ssh_port);
+        if (problem) throw new AppError(400, 'bad_port', problem);
+      }
+      if (port === site.listen_port) return { site: toPublic(site), firewall: null };
+      if (ctx.jobs.hasRunning(vm.id))
+        throw new AppError(
+          409,
+          'job_running',
+          'Masih ada proses lain yang berjalan di VM ini. Tunggu sampai selesai, lalu coba lagi.',
+        );
+      let chosen: number | null = null;
+      let firewall: string | null = null;
+      await withVm(ctx, vm, async (lease) => {
+        if (port !== null) {
+          const taken = takenPorts(db, vm.id, site.id);
+          const listening = parseListening((await exec(vm, lease, LISTENING_ARGV)).stdout);
+          for (const p of listening) if (p !== site.listen_port) taken.add(p);
+          chosen = port === 'auto' ? nextPublicPort(taken, vm.ssh_port) : port;
+          if (chosen === null)
+            throw new AppError(
+              409,
+              'port_taken',
+              'Tidak ada port kosong. Pilih port sendiri atau hapus web yang tidak dipakai.',
+            );
+          if (taken.has(chosen))
+            throw new AppError(
+              409,
+              'port_taken',
+              `Port ${chosen} sudah dipakai di VM ini. Pilih port lain.`,
+            );
+        }
+        await applyWebServer(
+          vm,
+          lease,
+          site.web_server,
+          {
+            domain: site.domain,
+            kind: site.kind,
+            phpVersion: site.php_version,
+            docRoot: site.doc_root,
+            isDefault: site.is_default === 1,
+            port: chosen,
+          },
+          confOf(site),
+        );
+        if (chosen !== null)
+          firewall = (await exec(vm, lease, firewallCheckArgv(chosen))).stdout.trim() || null;
+      });
+      db.prepare('UPDATE sites SET listen_port = ? WHERE id = ?').run(chosen, site.id);
+      rec(req, vm, userId, 'port', site.domain, 'ok', { from: site.listen_port, to: chosen });
+      return { site: toPublic(loadSite(vm, site.id)), firewall };
     },
   );
 
@@ -792,6 +889,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
           phpVersion: site.php_version,
           docRoot: pick,
           isDefault: fresh.is_default === 1,
+          port: fresh.listen_port,
         },
         confOf(fresh),
       );

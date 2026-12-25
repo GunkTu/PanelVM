@@ -15,6 +15,8 @@ export interface Task {
   envFile: string;
   schedule: string | null;
   port: number | null;
+  /** Port akses dari luar VM (lewat Nginx). */
+  publicPort?: number | null;
   gitUrl: string | null;
   siteId: string | null;
   state: string;

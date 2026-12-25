@@ -20,6 +20,7 @@ export interface WebServerSpec {
     phpVersion: string | null,
     docRootRel?: string | null,
     isDefault?: boolean,
+    port?: number | null,
   ): string;
 }
 
@@ -40,6 +41,7 @@ export const WEB_SERVERS: Record<WebServer, WebServerSpec> = {
     test: ['apache2ctl', 'configtest'],
     reload: ['sh', '-c', 'systemctl reload apache2 2>/dev/null || apache2ctl graceful'],
     detect: ['sh', '-c', 'command -v apache2ctl'],
-    conf: apacheConf,
+    conf: (domain, kind, phpVersion, docRootRel, isDefault, port) =>
+      apacheConf(domain, kind, phpVersion, docRootRel, port),
   },
 };

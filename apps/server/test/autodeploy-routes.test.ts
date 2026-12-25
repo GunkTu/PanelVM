@@ -20,6 +20,8 @@ interface Snap {
 }
 let snap: Snap = { files: {}, markers: [] };
 let failCommand: RegExp | null = null;
+/** Keluaran `ss -ltnH` di VM palsu (port yang sedang didengarkan). */
+let listening = '';
 const execLog: { command: string; stdin: string }[] = [];
 
 const snapshotOut = (token: string): string =>
@@ -46,6 +48,7 @@ const fake = await startFakeSsh({
   },
   execOut: (c, stdin) => {
     if (c.includes("'/etc/os-release'")) return DEBIAN;
+    if (c.includes("'ss' '-ltnH'")) return listening;
     if (c.includes("'ls' '-A'")) return 'a\nb\n';
     if (c.includes("'apt-cache' 'policy'")) return POLICY;
     if (c.includes("'apt-cache' 'search'") && c.includes('php'))
@@ -575,6 +578,7 @@ describe('deploy Node.js dan Python', () => {
     ]);
     reset();
     const r = await call(app, owner, 'POST', url(`/${id}/start`), {
+      port: 'none',
       env: [
         { key: 'API_KEY', value: 'rahasia-sangat-penting' },
         { key: 'GREETING', value: 'halo' },
@@ -873,5 +877,149 @@ describe('situs utama (default_server)', () => {
       makeDefault: true,
     });
     expect([403, 404]).toContain(r.statusCode);
+  });
+});
+
+describe('port akses', () => {
+  const clear = () => {
+    ctx.db.prepare('UPDATE sites SET is_default = 0, listen_port = NULL WHERE vm_id = ?').run(vmId);
+    ctx.db.prepare('UPDATE vm_tasks SET public_port = NULL WHERE vm_id = ?').run(vmId);
+    listening = '';
+  };
+  const confStdin = (file: string) =>
+    execLog.find(
+      (e) =>
+        e.command.includes("'tee'") &&
+        e.command.includes(`/etc/nginx/sites-available/${file}.conf`),
+    )?.stdin;
+  const portOf = (domain: string) =>
+    (
+      ctx.db
+        .prepare('SELECT listen_port AS p FROM sites WHERE vm_id = ? AND domain = ?')
+        .get(vmId, domain) as { p: number | null }
+    ).p;
+  const plan = async (id: string, body: Record<string, unknown>) =>
+    (await call(app, owner, 'POST', url(`/${id}/plan`), body)).json().plan;
+  const run = async (id: string, body: Record<string, unknown>) => {
+    reset();
+    const r = await call(app, owner, 'POST', url(`/${id}/start`), { createDb: false, ...body });
+    expect(r.statusCode, r.body).toBe(200);
+    const job = await done(owner, vmId, r.json().job.id);
+    expect(job.status, job.log).toBe('succeeded');
+    return (await call(app, owner, 'GET', url(`/${id}`))).json().session.result;
+  };
+
+  it('web pertama di port 80; berikutnya otomatis 8001, 8002, melewati port yang sedang dipakai', async () => {
+    clear();
+    const satu = await analyze('port-satu', laravelSnap());
+    expect((await plan(satu.id, { domain: 'satu.contoh.com' })).accessPort).toMatchObject({
+      offered: true,
+      port: null,
+      suggested: 8001,
+    });
+    expect((await run(satu.id, { domain: 'satu.contoh.com' })).accessPort).toBeNull();
+    expect(confStdin('satu.contoh.com')).toContain('listen 80 default_server;');
+    expect(portOf('satu.contoh.com')).toBeNull();
+
+    const dua = await analyze('port-dua', laravelSnap());
+    const p = await plan(dua.id, { domain: 'dua.contoh.com' });
+    expect(p.accessPort).toMatchObject({ port: 8001 });
+    expect(p.steps.at(-1)).toContain('port 8001');
+    const mark = auditMark();
+    expect((await run(dua.id, { domain: 'dua.contoh.com' })).accessPort).toBe(8001);
+    expect(confStdin('dua.contoh.com')).toContain('listen 80;\n    listen 8001;');
+    expect(portOf('dua.contoh.com')).toBe(8001);
+    expect(cmds().some((x) => x.includes('ufw allow'))).toBe(true);
+    const start = auditFrom(mark).find((x) => x.action === 'autodeploy.start')!;
+    expect(JSON.parse(start.meta!)).toMatchObject({ port: 8001 });
+
+    listening = 'LISTEN 0 511 0.0.0.0:8002 0.0.0.0:*\n';
+    const tiga = await analyze('port-tiga', laravelSnap());
+    expect((await plan(tiga.id, { domain: 'tiga.contoh.com' })).accessPort.port).toBe(8003);
+    await call(app, owner, 'POST', url(`/${tiga.id}/discard`), {});
+  });
+
+  it('port sendiri dipakai apa adanya; "none" tidak menambah port', async () => {
+    clear();
+    const a = await analyze('port-custom', {
+      files: {},
+      markers: ['index.html'],
+    });
+    expect((await run(a.id, { domain: 'custom.contoh.com', port: 9090 })).accessPort).toBe(9090);
+    expect(confStdin('custom.contoh.com')).toContain('listen 9090;');
+    expect(portOf('custom.contoh.com')).toBe(9090);
+
+    const b = await analyze('port-tanpa', { files: {}, markers: ['index.html'] });
+    expect(
+      (await run(b.id, { domain: 'tanpa.contoh.com', port: 'none', makeDefault: false }))
+        .accessPort,
+    ).toBeNull();
+    expect(confStdin('tanpa.contoh.com')).not.toMatch(/listen [1-9]\d{3}/);
+  });
+
+  it('port terlarang atau sudah dipakai memblokir rencana dan ditolak sebelum job dibuat', async () => {
+    clear();
+    ctx.db
+      .prepare('UPDATE sites SET listen_port = 9090 WHERE vm_id = ? AND domain = ?')
+      .run(vmId, 'custom.contoh.com');
+    listening = 'LISTEN 0 128 [::]:7000 [::]:*\n';
+    const a = await analyze('port-salah', laravelSnap());
+    const bad: [number, RegExp][] = [
+      [80, /situs utama/],
+      [22, /1024/],
+      [70000, /1024/],
+      [fake.port, /SSH/],
+      [3001, /Node\.js/],
+      [3306, /database/],
+      [6666, /browser/],
+      [9090, /sudah dipakai/],
+      [7000, /sudah dipakai/],
+    ];
+    for (const [port, message] of bad) {
+      const p = await plan(a.id, { domain: 'salah.contoh.com', port });
+      expect(p.blockers.join(' '), String(port)).toMatch(message);
+      reset();
+      const r = await call(app, owner, 'POST', url(`/${a.id}/start`), {
+        domain: 'salah.contoh.com',
+        createDb: false,
+        port,
+      });
+      expect(r.statusCode, String(port)).toBe(409);
+      expect(cmds().some((x) => x.includes("'tee'"))).toBe(false);
+    }
+    const notNumber = await call(app, owner, 'POST', url(`/${a.id}/start`), {
+      domain: 'salah.contoh.com',
+      port: '8001; rm -rf /',
+    });
+    expect(notNumber.statusCode).toBe(400);
+    await call(app, owner, 'POST', url(`/${a.id}/discard`), {});
+  });
+
+  it('aplikasi Node tanpa domain dibuka lewat port: Nginx meneruskan; dihapus bersama proyeknya', async () => {
+    clear();
+    const { id } = await analyze('port-node', expressSnap());
+    expect((await plan(id, {})).accessPort).toMatchObject({ offered: true, port: 8001 });
+    expect((await run(id, {})).accessPort).toBe(8001);
+    const conf = confStdin('panelvm-app-port-node')!;
+    expect(conf).toContain('listen 8001;');
+    expect(conf).not.toContain('listen 80;');
+    expect(conf).toContain('server_name _;');
+    expect(conf).toContain('proxy_set_header Host $http_host;');
+    const task = (await call(app, owner, 'GET', `/api/vms/${vmId}/tasks`))
+      .json()
+      .items.find((t: { name: string }) => t.name === 'port-node');
+    expect(task.publicPort).toBe(8001);
+    expect(conf).toContain(`proxy_pass http://127.0.0.1:${task.port};`);
+
+    reset();
+    const del = await call(app, owner, 'POST', `/api/vms/${vmId}/tasks/${task.id}/delete`, {
+      confirm: 'port-node',
+    });
+    expect(del.statusCode, del.body).toBe(200);
+    expect(
+      cmds().some(
+        (x) => x.includes("'rm'") && x.includes('sites-enabled/panelvm-app-port-node.conf'),
+      ),
+    ).toBe(true);
   });
 });

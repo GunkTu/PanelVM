@@ -21,6 +21,7 @@ import {
 } from '../../components';
 import { api } from '../../lib/api';
 import { formatTime } from '../../lib/format';
+import { PortLink } from '../websites/PortLink';
 import { filesLink, projectTab, type ProjectView, type SessionStarted } from './autoDeployApi';
 
 export const PROJECTS_KEY = (vmId: string) => ['autodeploy-projects', vmId] as const;
@@ -139,6 +140,7 @@ export function ProjectsPanel({
                   <Badge tone="neutral">{p.label}</Badge>
                   {p.phpVersion && <Badge tone="neutral">PHP {p.phpVersion}</Badge>}
                   {p.main && <Badge tone="info">Situs utama</Badge>}
+                  {p.accessPort && <PortLink vmId={vmId} port={p.accessPort} />}
                   {p.domain && p.kind === 'app' && (
                     <a
                       href={`http://${p.domain}`}

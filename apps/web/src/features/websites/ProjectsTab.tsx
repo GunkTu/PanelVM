@@ -38,6 +38,7 @@ import {
   useTasks,
   type Task,
 } from '../tasks/tasksApi';
+import { PortLink } from './PortLink';
 import { ProjectDialog, type Runtime } from './ProjectDialog';
 
 /** Daftar dan pengelolaan proyek Node.js atau Python (service systemd + opsional reverse proxy Nginx). */
@@ -193,7 +194,11 @@ export function ProjectsTab({ runtime, vmId }: { runtime: Runtime; vmId: string 
                 ) : (
                   <Badge tone="neutral">tanpa domain</Badge>
                 )}
-                <Badge tone="neutral">port {t.port}</Badge>
+                {t.publicPort ? (
+                  <PortLink vmId={vmId} port={t.publicPort} />
+                ) : (
+                  <Badge tone="neutral">port {t.port}</Badge>
+                )}
               </div>
               <p
                 className="mt-0.5 truncate font-mono text-xs text-slate-500"

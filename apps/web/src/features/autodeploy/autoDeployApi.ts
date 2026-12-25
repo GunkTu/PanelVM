@@ -41,6 +41,8 @@ export interface SessionView {
     port: number | null;
     /** Situs ini dijadikan situs utama Nginx (juga terbuka lewat IP VM). */
     main?: boolean;
+    /** Port akses tambahan (http://IP-VM:port). */
+    accessPort?: number | null;
     /** Deploy berhasil tetapi ada yang perlu ditindaklanjuti. */
     warning?: string;
   } | null;
@@ -90,6 +92,7 @@ export interface ProjectView {
   git: { url: string; branch: string } | null;
   keep: string[];
   main: boolean;
+  accessPort?: number | null;
   createdAt: number | null;
   updatedAt: number | null;
 }
@@ -161,6 +164,12 @@ export interface PlanData {
   steps: string[];
   /** Pilihan "situs utama" Nginx: ditawarkan hanya bila belum ada situs utama lain. */
   defaultSite?: { offered: boolean; chosen: boolean; note: string | null };
+  accessPort?: {
+    offered: boolean;
+    port: number | null;
+    suggested: number | null;
+    note: string | null;
+  };
   seed?: { offered: boolean; note: string | null };
 }
 
@@ -180,6 +189,7 @@ export interface PlanChoices {
   buildFrontend?: boolean;
   makeDefault?: boolean;
   seed?: boolean;
+  port?: 'auto' | 'none' | number;
 }
 
 /** Aturan sama dengan server (yang tetap memeriksa ulang). */
