@@ -77,7 +77,7 @@ Pemeriksaan tanpa temuan: tidak ada SQL dengan interpolasi (grep), tidak ada `ch
 
 ## Dependensi
 
-`npm audit`: **0 vulnerability** (dijalankan saat penulisan; jalankan berkala). Dependensi runtime beserta alasannya:
+`npm audit` (25 Desember 2026, setelah `npm audit fix`): tersisa **2 moderate** (`glob`/`minimatch`, dibawa `@fastify/static` 10; perbaikannya butuh naik versi major). Keduanya hanya dipakai saat startup untuk mendaftar berkas web hasil build, tanpa input pengguna. Jalankan `npm audit` berkala. Dependensi runtime beserta alasannya:
 
 | Paket | Fungsi | Catatan |
 |---|---|---|
