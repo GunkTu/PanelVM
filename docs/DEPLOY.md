@@ -60,6 +60,14 @@ TRUST_PROXY=false
 - MikroTik/L2TP: yang diteruskan ke luar hanya port 443 menuju NPM.
 - Akses darurat ke VM tetap lewat konsol Proxmox bila kunci SSH panel terhapus oleh client.
 
+## VM bergantian online dan offline
+
+Gejala: status VM berkedip, atau muncul "menjawab, tetapi login SSH tidak selesai", padahal di Proxmox VM menyala. Penyebab yang pernah terlihat: VM panel dan VM client berada di **subnet berbeda pada bridge yang sama**, dengan router (mis. MikroTik) di antaranya. Router mengirim **ICMP redirect**, lalu paket pergi dan pulang lewat jalan berbeda dan sebagian dibuang.
+
+1. Di konsol **VM panel** sebagai root, saat ada VM yang offline: `bash /opt/panelvm/deploy/cek-koneksi-vm.sh <IP-VM>`. Skrip ini hanya memeriksa dan mencetak kesimpulan.
+2. Bila disarankan: `bash /opt/panelvm/deploy/cek-koneksi-vm.sh --perbaiki` (VM panel berhenti mengikuti redirect; tersimpan di `/etc/sysctl.d/99-panelvm-no-redirects.conf`).
+3. Di MikroTik, sekali untuk semua VM (sekarang dan yang baru): `/ip settings set send-redirects=no`.
+
 ## Login dengan Google (opsional) **[belum diuji dengan akun Google sungguhan]**
 
 Client bisa menyambungkan akun Google-nya (menu Akun Saya atau spanduk ajakan) lalu memakai **Masuk dengan Google**. Akun tetap dibuat admin, Google hanya menggantikan password, dan kode authenticator tetap diminta. Akun admin tidak bisa memakainya. Tanpa dua variabel di bawah, fitur ini tersembunyi.
@@ -83,14 +91,14 @@ Bila gagal: `redirect_uri_mismatch` di halaman Google berarti alamat di langkah 
 1. Admin: Kelola VM, Tambah VM. Panel membuat kunci SSH ed25519 khusus VM itu (private key tidak pernah keluar dari server panel).
 2. Pasang public key yang tampil ke `~/.ssh/authorized_keys` user SSH di VM (disarankan `root` agar semua fitur bekerja; user lain butuh `sudo -n` tanpa password).
 3. Pindai host key, cocokkan fingerprint dengan `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` di VM, lalu setujui. Bila fingerprint berubah kelak, koneksi ditolak sampai admin menyetujui ulang.
-4. Tes koneksi, lalu hubungkan ke client. Panel memeriksa status VM tiap `VM_CHECK_INTERVAL_SEC` detik (60 bawaan, 0 = mati) dan memberi notifikasi saat online/offline berubah.
+4. Tes koneksi, lalu hubungkan ke client. Panel memeriksa status VM tiap `VM_CHECK_INTERVAL_SEC` detik (60 bawaan, 0 = mati) dan memberi notifikasi saat online/offline berubah. Satu kegagalan sesaat tidak mengubah status: tiap pemeriksaan mencoba dua kali, dan VM baru dinyatakan offline setelah dua pemeriksaan gagal berturut-turut (sekitar 1-2 menit).
 
 ## Fitur per modul: catatan operasional
 
 ### Aplikasi (installer)
 
 - OS yang didukung: **Debian dan Ubuntu** (dibaca dari `/etc/os-release`). Katalog tetap: alat dasar, Nginx, PHP-FPM (banyak versi, ekstensi umum Laravel + opsional), Composer (installer resmi + verifikasi checksum SHA-384), MariaDB, MySQL, PostgreSQL, Redis. Versi mengikuti repositori OS di VM (Ubuntu 24.04: PHP 8.3, MariaDB 10.11, PostgreSQL 16 pada uji kami).
-- **Repositori PHP tambahan (Ondřej Surý)** untuk banyak versi PHP: opsional dengan persetujuan eksplisit di UI. Ubuntu memakai PPA `ppa:ondrej/php`; Debian memakai paket keyring `debsuryorg-archive-keyring`. **[belum diuji di Debian/Ubuntu nyata]**; langkah Debian disusun dari sumber sekunder (situs resmi diblokir dari lingkungan pengembangan). Gagal dengan pesan jelas bila ada yang tidak cocok.
+- **Repositori PHP tambahan (Ondřej Surý)** untuk banyak versi PHP: opsional dengan persetujuan eksplisit di UI. Debian dan Ubuntu memakai cara resmi yang sama (`packages.sury.org/php/README.txt`: paket kunci `debsuryorg-archive-keyring`, sumber di `/etc/apt/sources.list.d/php.sources`). **PPA `ppa:ondrej/php` tidak dipakai lagi**: sudah dibekukan, dan untuk Ubuntu 26.04 isinya kosong, sehingga hanya PHP bawaan OS yang muncul. VM yang masih memakai PPA lama ditandai *Repositori perlu diperbaiki*; tombol *Perbaiki repositori PHP* melepas PPA itu (PHP terpasang tidak dihapus) lalu memasang sumber baru. Bila sesudahnya versi tidak bertambah, sumber baru dibuang lagi dan job gagal dengan penjelasan. Daftar paket `resolute`, `noble`, `trixie`, `bookworm` tersedia di sumbernya (dicek 25 Desember 2026); **[belum diuji dengan memasang di VM nyata]**.
 - Repositori vendor database (dev.mysql.com, mariadb.org, PGDG) belum ada; menambahnya butuh keputusan Anda. MySQL dan MariaDB tidak bisa dipasang bersamaan. Satu proses instalasi per VM pada satu waktu.
 
 ### Database manager
