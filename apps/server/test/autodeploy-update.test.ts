@@ -137,13 +137,13 @@ const viteA = () =>
       markers: ['package-lock.json', 'index.html'],
     }),
   );
-const expressA = () =>
+const expressA = (scripts: Record<string, string> = {}) =>
   analyzeSnapshot(
     snap({
       files: {
         'package.json': json({
           dependencies: { express: '^4.18.0' },
-          scripts: { start: 'node server.js' },
+          scripts: { start: 'node server.js', ...scripts },
         }),
       },
       markers: ['package-lock.json', 'server.js'],
@@ -442,7 +442,7 @@ describe('rencana pembaruan', () => {
         command: 'node dist/main.js',
         setup: ['npm install --no-audit --no-fund', 'npm run build'],
       }),
-      expressA(),
+      expressA({ build: 'tsc' }),
       WORKING_VM(),
       {},
       true,
@@ -453,6 +453,14 @@ describe('rencana pembaruan', () => {
       /Perintah menjalankan yang tersimpan \(node dist\/main\.js\)/,
     );
     expect(p.warnings.join(' ')).toMatch(/tidak mengubah perintah ini/);
+  });
+
+  it('aplikasi: "npm run build" tersimpan dilewati bila versi baru tidak punya script build', () => {
+    const setup = ['npm ci --no-audit --no-fund', 'npm run build'];
+    const p = planUpdate(appP({ setup }), expressA(), WORKING_VM(), {}, true);
+    expect(p.blockers).toEqual([]);
+    expect(p.setup).toEqual(['npm ci --no-audit --no-fund']);
+    expect(p.warnings.join(' ')).toMatch(/npm run build dilewati/);
   });
 
   it('aplikasi tanpa setup tersimpan memakai hasil analisis; setup berbahaya menghalangi', () => {

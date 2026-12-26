@@ -398,6 +398,14 @@ export function planUpdate(
   if (project.family === 'node' || project.family === 'python') {
     const detected = a.node?.start ?? a.python?.start ?? null;
     setup = project.setup.length > 0 ? project.setup : appSetupCommands(a);
+    // Perintah tersimpan bisa berasal dari source lama. Paket yang sudah jadi tidak punya script build,
+    // dan "npm run build" akan menggagalkan pembaruan. Yang tersimpan di database tidak diubah.
+    if (a.node && !a.node.hasBuild && setup.includes('npm run build')) {
+      setup = setup.filter((c) => c !== 'npm run build');
+      warnings.push(
+        'Versi baru tidak punya script "build" di package.json (biasanya karena paketnya sudah jadi), jadi langkah npm run build dilewati.',
+      );
+    }
     for (const cmd of setup) {
       const pr = commandProblem(cmd);
       if (pr) blockers.push(`Perintah setup "${cmd.slice(0, 60)}" tidak valid: ${pr}`);

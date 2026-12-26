@@ -773,7 +773,8 @@ describe('perbarui aplikasi Node.js / Python', () => {
     // sama; yang dicek di sini adalah rencana dan langkah aplikasi.
     const { id } = await beginUpdate(`app-${appId}`, expressSnap());
     const p = (await plan(id)).json();
-    expect(p.plan.setup).toEqual(['npm install --no-audit --no-fund', 'npm run build']);
+    // Source baru tidak punya script build, jadi "npm run build" tersimpan tidak dijalankan.
+    expect(p.plan.setup).toEqual(['npm install --no-audit --no-fund']);
     expect(p.plan.warnings.join(' ')).toMatch(
       /Perintah menjalankan yang tersimpan \(node dist\/main\.js\)/,
     );

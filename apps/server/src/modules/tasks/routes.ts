@@ -738,7 +738,11 @@ export function taskRoutes(app: FastifyInstance, ctx: Ctx): void {
           ]),
           timeoutMs: 10 * 60_000,
         });
-      for (const cmd of parseSetup(t.install_cmd)) steps.push(installStep(t.workdir, cmd));
+      // Source bisa sudah diganti paket jadi tanpa script build (lewat Perbarui atau git pull).
+      for (const cmd of parseSetup(t.install_cmd))
+        steps.push(
+          installStep(t.workdir, cmd === 'npm run build' ? 'npm run build --if-present' : cmd),
+        );
       steps.push({
         title: 'Mulai ulang aplikasi',
         argv: ['systemctl', 'restart', '--', unitOf(t)],
