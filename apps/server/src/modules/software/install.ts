@@ -28,7 +28,15 @@ export interface Step {
   hideCommand?: boolean;
   /** Pemeriksaan prasyarat sebelum langkah ini; bila belum terpenuhi, job berhenti menunggu pengguna. */
   gate?: Gate;
+  /** Menilai kode keluar selain 0 dari keluaran perintah; `null` = perlakukan sebagai gagal biasa. */
+  judge?: (code: number, output: string) => ExitVerdict | null;
 }
+
+/** `warn` = lanjutkan dengan catatan; `fail` = gagal dengan pesan khusus untuk pengguna. */
+export type ExitVerdict = { warn: string } | { fail: string };
+
+/** Batas keluaran yang disimpan untuk `judge`. */
+const JUDGE_OUTPUT_LIMIT = 2 * 1024 * 1024;
 
 export interface Gate {
   title: string;
@@ -475,15 +483,26 @@ export async function runSteps(
     log(
       `\n[${i + 1}/${steps.length}] ${st.title}\n${st.hideCommand ? '' : `$ ${st.argv.join(' ')}\n`}`,
     );
+    let output = '';
+    const receive = (c: Buffer) => {
+      const text = c.toString('utf8');
+      if (st.judge && output.length < JUDGE_OUTPUT_LIMIT) output += text;
+      log(text);
+    };
     const r = await execRemote(ssh, st.argv, {
       ...opts,
       env: st.env,
       stdin: st.stdin,
       timeoutMs: st.timeoutMs ?? 120_000,
-      onStdout: (c) => log(c.toString('utf8')),
-      onStderr: (c) => log(c.toString('utf8')),
+      onStdout: receive,
+      onStderr: receive,
     });
     if (r.code !== 0) {
+      const verdict = st.judge?.(r.code, output) ?? null;
+      if (verdict && 'warn' in verdict) {
+        log(`\n[peringatan] ${verdict.warn}\n`);
+        continue;
+      }
       if (st.tolerateFail) {
         st.onFail?.();
         log(
@@ -494,7 +513,8 @@ export async function runSteps(
       throw new AppError(
         422,
         'step_failed',
-        `Langkah "${st.title}" gagal (kode ${r.code}). Lihat log di atas untuk penyebabnya.`,
+        verdict?.fail ??
+          `Langkah "${st.title}" gagal (kode ${r.code}). Lihat log di atas untuk penyebabnya.`,
       );
     }
   }

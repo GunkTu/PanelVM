@@ -14,7 +14,8 @@ import { inDir } from '../../ssh/shell.js';
 import type { Lease } from '../../ssh/pool.js';
 import { privOpts, sshTargetFor, withVm } from '../vms/service.js';
 import { toPublicJob } from '../jobs/service.js';
-import { runSteps } from '../software/install.js';
+import { runSteps, type Step } from '../software/install.js';
+import { UNZIP_ENV, unzipVerdict } from '../software/unzip.js';
 import { DOWNLOAD_SCRIPT, normalizeDownloadUrl } from '../sites/download.js';
 import {
   archiveKind,
@@ -100,9 +101,22 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
         stdin: o?.stdin,
       });
 
-  const runOk = async (vm: VmRow, lease: Lease, argv: string[], timeoutMs = 60_000) => {
-    const r = await execRemote(lease.client, argv, { ...privOpts(vm), timeoutMs });
+  const runOk = async (
+    vm: VmRow,
+    lease: Lease,
+    argv: string[],
+    timeoutMs = 60_000,
+    extra: Pick<Step, 'env' | 'judge'> = {},
+  ) => {
+    const r = await execRemote(lease.client, argv, {
+      ...privOpts(vm),
+      env: extra.env,
+      timeoutMs,
+    });
     if (r.code !== 0) {
+      const verdict = extra.judge?.(r.code, `${r.stdout}\n${r.stderr}`) ?? null;
+      if (verdict && 'warn' in verdict) return r;
+      if (verdict) throw new AppError(422, 'command_failed', verdict.fail);
       const detail = r.stderr.trim().split('\n').slice(-3).join(' ').slice(0, 300);
       const missing =
         r.code === 127
@@ -669,7 +683,13 @@ export function fileRoutes(app: FastifyInstance, ctx: Ctx): void {
                 '--no-same-owner',
                 ...(b.overwrite ? [] : ['--skip-old-files']),
               ];
-        await runOk(vm, lease, cmd, ARCHIVE_TIMEOUT_MS);
+        await runOk(
+          vm,
+          lease,
+          cmd,
+          ARCHIVE_TIMEOUT_MS,
+          kind === 'zip' ? { env: UNZIP_ENV, judge: unzipVerdict } : {},
+        );
       });
       rec(req, vm, userId, 'extract', b.path, { destDir: target, overwrite: b.overwrite });
       return { ok: true, destDir: target };

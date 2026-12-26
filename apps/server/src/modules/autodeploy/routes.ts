@@ -27,6 +27,7 @@ import { MysqlDriver } from '../databases/mysql.js';
 import { dbIdentifier, generateDbPassword, RESERVED_NAMES } from '../databases/validate.js';
 import { buildPlan, runSteps } from '../software/install.js';
 import { parseOsRelease } from '../software/status.js';
+import { unzipStep } from '../software/unzip.js';
 import { DOC_ROOT_RE, DOMAIN_RE, siteRoot } from '../sites/nginx.js';
 import { siteLimitMessage, siteQuota, siteQuotaFull } from '../sites/quota.js';
 import { nextPublicPort, portProblem, takenPorts } from '../sites/ports.js';
@@ -467,11 +468,7 @@ export function autoDeployRoutes(app: FastifyInstance, ctx: Ctx): void {
                       timeoutMs: 10 * 60_000,
                     }
                   : archive!.zip
-                    ? {
-                        title: 'Ekstrak arsip zip',
-                        argv: ['unzip', '-q', '-o', archive!.path, '-d', src],
-                        timeoutMs: 10 * 60_000,
-                      }
+                    ? unzipStep(archive!.path, src)
                     : {
                         title: 'Ekstrak arsip tar',
                         argv: [

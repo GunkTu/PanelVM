@@ -15,6 +15,7 @@ import { Sftp } from '../files/sftp.js';
 import { toPublicJob, type JobControl } from '../jobs/service.js';
 import { runSteps, type Step } from '../software/install.js';
 import { parseDpkg } from '../software/status.js';
+import { unzipStep } from '../software/unzip.js';
 import { privOpts, withVm } from '../vms/service.js';
 import {
   ARTISAN_COMMANDS,
@@ -1065,11 +1066,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
                 lease,
                 (stage) => [
                   zip
-                    ? {
-                        title: 'Ekstrak arsip zip',
-                        argv: ['unzip', '-q', '-o', archive, '-d', stage],
-                        timeoutMs: 10 * 60_000,
-                      }
+                    ? unzipStep(archive, stage)
                     : {
                         title: 'Ekstrak arsip tar',
                         argv: ['tar', '-xf', archive, '-C', stage],
@@ -1247,11 +1244,7 @@ export function siteRoutes(app: FastifyInstance, ctx: Ctx): void {
                 lease,
                 (stage) => [
                   kind === 'zip'
-                    ? {
-                        title: 'Ekstrak arsip zip',
-                        argv: ['unzip', '-q', '-o', archive, '-d', stage],
-                        timeoutMs: 10 * 60_000,
-                      }
+                    ? unzipStep(archive, stage)
                     : {
                         title: 'Ekstrak arsip tar',
                         argv: ['tar', '-xf', archive, '-C', stage],

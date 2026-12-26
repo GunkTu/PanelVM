@@ -189,7 +189,9 @@ describe('salin dan pindah', () => {
     });
     expect(rep.json().items).toEqual([{ from: '/var/www/a.txt', to: '/srv/a.txt' }]);
     expect(
-      cmds().some((c) => c === "'cp' '-a' '--remove-destination' '--' '/var/www/a.txt' '/srv/a.txt'"),
+      cmds().some(
+        (c) => c === "'cp' '-a' '--remove-destination' '--' '/var/www/a.txt' '/srv/a.txt'",
+      ),
     ).toBe(true);
     reset();
     await paste({ items: ['/var/www/a.txt'], destDir: '/srv', mode: 'move', conflict: 'replace' });
@@ -319,6 +321,16 @@ describe('ekstrak', () => {
     const r2 = await extract({ path: '/var/www/b.zip', destDir: '/var/www', intoFolder: true });
     expect(r2.json().destDir).toBe('/var/www/b-2');
     dirs.delete('/var/www/b');
+  });
+
+  it('zip: peringatan unzip (kode 1) tetap berhasil, format asing tetap ditolak', async () => {
+    reset();
+    failExit = { re: /'unzip'/, code: 1 };
+    expect((await extract({ path: '/var/www/b.zip', destDir: '/var/www' })).statusCode).toBe(200);
+    failExit = { re: /'unzip'/, code: 81 };
+    const r = await extract({ path: '/var/www/b.zip', destDir: '/var/www' });
+    expect(r.statusCode).toBe(422);
+    expect(r.json().message).toMatch(/tidak didukung/);
   });
 
   it('format tidak didukung, arsip tidak ada, dan unzip belum terpasang dijelaskan', async () => {
